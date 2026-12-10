@@ -15,6 +15,7 @@ final class ClassifierTests: XCTestCase {
     func testQuestionDetection() {
         XCTAssertTrue(Classifier.isQuestion("Listei os arquivos.\n\nQual arquivo você quer que eu leia?"))
         XCTAssertTrue(Classifier.isQuestion("Fiz o plano. Quer que eu siga para a implementação."))
+        XCTAssertTrue(Classifier.isQuestion("Done.\n\nWant me to open a PR."))
         XCTAssertFalse(Classifier.isQuestion("Rodei o `date`.\n\nOu seja, quarta-feira às 23:39."))
         // A question in an earlier paragraph does not count.
         XCTAssertFalse(Classifier.isQuestion("Por que falhou? Achei o motivo.\n\nCorrigi e os testes passam."))
@@ -24,7 +25,9 @@ final class ClassifierTests: XCTestCase {
     func testDesktopQuestionIsWaiting() throws {
         let a = try agent(#"{"pid":1,"cwd":"/r","kind":"interactive","sessionId":"s1","name":"Listagem","status":"idle"}"#)
         let h = try hook(#"{"session_id":"s1","state":"stopped","state_since":1796855900,"last_event_at":1796855900,"last_message":"Qual arquivo você quer que eu leia?","origin":{"CLAUDE_CODE_ENTRYPOINT":"claude-desktop","__CFBundleIdentifier":"com.anthropic.claudefordesktop","ancestry":["claude","disclaimer","Claude"]}}"#)
-        XCTAssertEqual(Classifier.classify(agent: a, hook: h, now: now).group, .waiting)
+        let verdict = Classifier.classify(agent: a, hook: h, now: now)
+        XCTAssertEqual(verdict.group, .waiting)
+        XCTAssertEqual(verdict.reason, .asksQuestion)
         XCTAssertEqual(Classifier.origin(hook: h.origin, agent: a), .desktop)
     }
 
@@ -38,7 +41,7 @@ final class ClassifierTests: XCTestCase {
         let h = try hook(#"{"session_id":"s3","state":"working","state_since":1796855990,"last_event_at":1796855990}"#)
         let verdict = Classifier.classify(agent: a, hook: h, now: now)
         XCTAssertEqual(verdict.group, .waiting)
-        XCTAssertTrue(verdict.reason.contains("permission prompt"))
+        XCTAssertEqual(verdict.reason, .openPrompt("permission prompt"))
     }
 
     func testOldBlockedBackgroundGoesToOpen() throws {
@@ -68,23 +71,57 @@ final class ClassifierTests: XCTestCase {
     }
 
     func testDismissSurvivesDateRoundTrip() throws {
-        // The August background session: only `claude agents` data, fractional start time.
         let a = try agent(#"{"id":"54444d1d","cwd":"/p","kind":"background","startedAt":1786044676831,"sessionId":"bg1","state":"blocked"}"#)
         let first = QueueBuilder.build(agents: [a], hooks: [:], dismissed: [:], now: now)
         XCTAssertEqual(first.count, 1)
-        // What DismissStore saves: the item's `since`, through Date.
         let saved = first[0].since.timeIntervalSince1970
         XCTAssertTrue(QueueBuilder.build(agents: [a], hooks: [:], dismissed: ["bg1": saved], now: now).isEmpty)
     }
 
     func testDismissStoreKeepsOldSessions() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fila-test-\(UUID().uuidString)")
-        setenv("FILA_HOME", dir.path, 1)
-        defer { unsetenv("FILA_HOME"); try? FileManager.default.removeItem(at: dir) }
-        // A session that entered its state in August must stay dismissed in December.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("easy-agents-test-\(UUID().uuidString)")
+        setenv("EASY_AGENTS_HOME", dir.path, 1)
+        defer { unsetenv("EASY_AGENTS_HOME"); try? FileManager.default.removeItem(at: dir) }
         let august = Date(timeIntervalSince1970: 1_786_044_676.831)
         DismissStore.dismiss("bg1", since: august)
         XCTAssertEqual(DismissStore.load()["bg1"], august.timeIntervalSince1970)
+    }
+
+    func testLiveProgressFromHook() throws {
+        let h = try hook(#"""
+        {"session_id":"s7","state":"working","state_since":1796855900,"last_event_at":1796855990,
+         "socket":"/tmp/cc-socks-501/s7.sock",
+         "activity":{"tool":"Bash","detail":"npm test -- serve","started_at":1796855980,"running":true},
+         "turn":{"started_at":1796855600,"tool_count":23,"files":["a.ts","b.ts","c.ts"],"subagents":1},
+         "tasks":[{"id":"1","subject":"Ler","status":"completed"},{"id":"2","subject":"Ajustar","status":"in_progress","active_form":"Ajustando a curva"},{"id":"3","subject":"Testar","status":"pending"}]}
+        """#)
+        let items = QueueBuilder.build(agents: [], hooks: ["s7": h], dismissed: [:], now: now,
+                                       statusLines: ["s7": SessionStatusLine(contextPercentage: 62, model: "Opus")],
+                                       liveLines: ["s7": "Agora ajusto a curva do saque."])
+        let item = try XCTUnwrap(items.first)
+        XCTAssertEqual(item.group, .working)
+        XCTAssertEqual(item.activity?.tool, "Bash")
+        XCTAssertEqual(item.activity?.running, true)
+        XCTAssertEqual(item.tasks, TaskProgress(done: 1, total: 3, current: "Ajustando a curva"))
+        XCTAssertEqual(item.toolCount, 23)
+        XCTAssertEqual(item.filesChanged, 3)
+        XCTAssertEqual(item.subagents, 1)
+        XCTAssertEqual(item.liveLine, "Agora ajusto a curva do saque.")
+        XCTAssertEqual(item.contextPercentage, 62)
+        XCTAssertEqual(item.socketPath, "/tmp/cc-socks-501/s7.sock")
+        XCTAssertFalse(item.isQuiet(now: now))
+    }
+
+    func testPendingPermissionReachesTheItem() throws {
+        let h = try hook(#"{"session_id":"s8","state":"waiting","waiting_for":"permission","waiting_detail":"Bash: npm run db:migrate","state_since":1796855990,"last_event_at":1796855990,"permission":{"id":"abc123","tool":"Bash","detail":"npm run db:migrate","at":1796855990}}"#)
+        let item = try XCTUnwrap(QueueBuilder.build(agents: [], hooks: ["s8": h], dismissed: [:], now: now).first)
+        let permission = try XCTUnwrap(item.permission)
+        XCTAssertEqual(permission.requestId, "abc123")
+        XCTAssertFalse(item.asksQuestion)
+        // The hook waits 55 s: answerable at +10 s, not at +60 s.
+        let asked = Date(timeIntervalSince1970: 1796855990)
+        XCTAssertTrue(permission.isAnswerable(now: asked.addingTimeInterval(10), wait: 55))
+        XCTAssertFalse(permission.isAnswerable(now: asked.addingTimeInterval(60), wait: 55))
     }
 
     func testProjectLabelForWorktree() {
@@ -101,5 +138,58 @@ final class ClassifierTests: XCTestCase {
         let entries = try JSONDecoder().decode([AgentEntry].self, from: Data(json.utf8))
         XCTAssertEqual(entries.count, 2)
         XCTAssertEqual(entries[1].pid, 94973)
+    }
+}
+
+final class UsageTests: XCTestCase {
+    func testPaceReachesFullBeforeReset() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let window = UsageWindow(usedPercentage: 72, resetsAt: 10_000 + 2 * 3600)
+        // +20 points in the last 20 minutes: 60 points per hour, full in 28 min.
+        let samples = [UsageSample(t: 8_800, five: 52, fiveResets: window.resetsAt),
+                       UsageSample(t: 10_000, five: 72, fiveResets: window.resetsAt)]
+        let pace = UsagePace.estimate(window: window, samples: samples, now: now)
+        XCTAssertNotNil(pace)
+        XCTAssertEqual(pace?.perHour ?? 0, 60, accuracy: 0.01)
+        XCTAssertEqual(pace?.reachesFull.timeIntervalSince(now) ?? 0, 28 * 60, accuracy: 1)
+        XCTAssertEqual(pace?.beforeReset, true)
+    }
+
+    func testNoPaceWhenFlatOrAcrossReset() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let window = UsageWindow(usedPercentage: 10, resetsAt: 20_000)
+        let flat = [UsageSample(t: 9_000, five: 10, fiveResets: 20_000), UsageSample(t: 10_000, five: 10, fiveResets: 20_000)]
+        XCTAssertNil(UsagePace.estimate(window: window, samples: flat, now: now))
+        let otherWindow = [UsageSample(t: 9_000, five: 90, fiveResets: 2_000), UsageSample(t: 10_000, five: 10, fiveResets: 20_000)]
+        XCTAssertNil(UsagePace.estimate(window: window, samples: otherWindow, now: now))
+    }
+
+    func testSnapshotDropsResetWindows() throws {
+        let json = #"{"five_hour":{"used_percentage":72,"resets_at":100},"seven_day":{"used_percentage":41,"resets_at":9999999999},"updated_at":50}"#
+        let snapshot = try JSONDecoder().decode(UsageSnapshot.self, from: Data(json.utf8))
+        let current = snapshot.current(now: Date(timeIntervalSince1970: 200))
+        XCTAssertNil(current.fiveHour)
+        XCTAssertEqual(current.sevenDay?.usedPercentage, 41)
+    }
+
+    func testLastSentence() {
+        XCTAssertEqual(TranscriptReader.lastSentence(of: "Primeiro parágrafo.\n\nOs testes passaram.\nAgora ajusto."),
+                       "Os testes passaram. Agora ajusto.")
+    }
+
+    func testWireLineIsOneJSONLine() throws {
+        let line = MessageSender.wireLine(text: "divisões, com\nplayoffs")
+        XCTAssertTrue(line.hasSuffix("\n"))
+        XCTAssertEqual(line.filter { $0 == "\n" }.count, 1)
+        let object = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
+        XCTAssertEqual(object?["type"] as? String, "user")
+        let message = object?["message"] as? [String: String]
+        XCTAssertEqual(message?["role"], "user")
+        XCTAssertEqual(message?["content"], "divisões, com\nplayoffs")
+    }
+
+    func testRefusalDetection() {
+        XCTAssertTrue(MessageSender.looksLikeRefusal("{\"type\":\"error\",\"message\":\"Unauthorized\"}"))
+        XCTAssertFalse(MessageSender.looksLikeRefusal("{\"type\":\"system\",\"subtype\":\"alive_before_init\"}"))
     }
 }

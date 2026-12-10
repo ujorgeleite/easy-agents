@@ -3,17 +3,20 @@ import Combine
 import QueueCore
 import SwiftUI
 
-/// The menu bar icon, with the number of sessions waiting on you. A click opens or closes the queue.
+/// The menu bar icon: how many sessions wait on you and, if turned on, the 5-hour usage
+/// ("2 · 72%"). A click opens or closes the queue.
 @MainActor
 final class StatusBarController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let store: QueueStore
+    private let settings: AppSettings
     private let panel: QueuePanelController
-    private var cancellable: AnyCancellable?
+    private var cancellables: Set<AnyCancellable> = []
 
-    init(store: QueueStore) {
+    init(store: QueueStore, settings: AppSettings) {
         self.store = store
-        self.panel = QueuePanelController(store: store)
+        self.settings = settings
+        self.panel = QueuePanelController(store: store, settings: settings)
         super.init()
         if let button = statusItem.button {
             button.target = self
@@ -21,8 +24,11 @@ final class StatusBarController: NSObject {
             button.imagePosition = .imageLeading
         }
         updateButton()
-        cancellable = store.objectWillChange.sink { [weak self] _ in
-            Task { @MainActor in self?.updateButton() }
+        for publisher in [store.objectWillChange.eraseToAnyPublisher(), settings.objectWillChange.eraseToAnyPublisher()] {
+            publisher.sink { [weak self] _ in
+                Task { @MainActor in self?.updateButton() }
+            }
+            .store(in: &cancellables)
         }
     }
 
@@ -32,35 +38,54 @@ final class StatusBarController: NSObject {
 
     private func updateButton() {
         guard let button = statusItem.button else { return }
+        let t = settings.t
         let waiting = store.waitingCount
         let image = NSImage(systemSymbolName: waiting > 0 ? "square.stack.3d.up.fill" : "square.stack.3d.up",
-                            accessibilityDescription: "Fila de agentes")
+                            accessibilityDescription: t("Agent queue", "Fila de agentes"))
         image?.isTemplate = true
         button.image = image
-        button.title = waiting > 0 ? "\(waiting)" : ""
-        button.toolTip = waiting > 0 ? "\(waiting) esperando você" : "Fila de agentes"
+
+        var parts: [String] = []
+        if waiting > 0 { parts.append("\(waiting)") }
+        let five = store.usage?.fiveHour
+        if settings.showUsageInMenuBar, let five = five {
+            parts.append("\(Int(five.usedPercentage.rounded()))%")
+        }
+        button.title = parts.joined(separator: " · ")
+
+        var tip = waiting > 0 ? t("\(waiting) waiting on you", "\(waiting) esperando você") : t("Agent queue", "Fila de agentes")
+        if let five = five {
+            tip += t(" · 5-hour limit at \(Int(five.usedPercentage.rounded()))%",
+                     " · limite de 5 horas em \(Int(five.usedPercentage.rounded()))%")
+        }
+        button.toolTip = tip
     }
 }
 
 /// The queue panel: a column of widgets in the top-right corner of the screen,
-/// just under the menu bar. Closes on a click outside, on Esc, or after "Abrir".
+/// just under the menu bar. Closes on a click outside, on Esc, or after "Open".
 @MainActor
 final class QueuePanelController {
     private let store: QueueStore
+    private let settings: AppSettings
     private var panel: PopupPanel?
     private var hosting: NSHostingView<QueuePanel>?
     private var outsideClickMonitor: Any?
     private var keyMonitor: Any?
-    private var cancellable: AnyCancellable?
+    private var cancellables: Set<AnyCancellable> = []
     private(set) var isOpen = false
 
     /// Room around the widgets so their shadows are not cut (the view pads itself by this much).
     static let shadowMargin: CGFloat = 10
 
-    init(store: QueueStore) {
+    init(store: QueueStore, settings: AppSettings) {
         self.store = store
-        cancellable = store.objectWillChange.sink { [weak self] _ in
-            Task { @MainActor in self?.layout() }
+        self.settings = settings
+        for publisher in [store.objectWillChange.eraseToAnyPublisher(), settings.objectWillChange.eraseToAnyPublisher()] {
+            publisher.sink { [weak self] _ in
+                Task { @MainActor in self?.layout() }
+            }
+            .store(in: &cancellables)
         }
         store.onOpenSession = { [weak self] in self?.close() }
     }
@@ -95,7 +120,8 @@ final class QueuePanelController {
     }
 
     private func build() {
-        let hosting = NSHostingView(rootView: QueuePanel(store: store))
+        let root = QueuePanel(store: store, settings: settings, onResize: { [weak self] in self?.layout() })
+        let hosting = NSHostingView(rootView: root)
         let panel = PopupPanel.makeFloating()
         panel.hasShadow = false // each widget draws its own shadow
         panel.contentView = hosting

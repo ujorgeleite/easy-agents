@@ -26,9 +26,10 @@ final class PopupPanel: NSPanel {
     }
 }
 
-/// The widget that pops up by itself in the top-right corner when a session
-/// starts waiting on you or finishes. Hides after a few seconds unless the
-/// mouse is over it; the session stays in the queue either way.
+/// The widget that pops up by itself in the top-right corner when a session starts
+/// waiting on you or finishes, or when usage crosses 80% or 95%. Hides after a few
+/// seconds unless the mouse is over it or you are typing in it; the session stays
+/// in the queue either way.
 @MainActor
 final class PopupController {
     static let visibleSeconds: Double = 12
@@ -37,20 +38,29 @@ final class PopupController {
     private var panel: PopupPanel?
     private var hideTask: Task<Void, Never>?
     private var current: [QueueItem] = []
+    private var currentAlert: UsageAlert?
+    private var editing = false
 
-    func show(_ newItems: [QueueItem], store: QueueStore) {
+    func show(_ newItems: [QueueItem], usageAlert: UsageAlert?, store: QueueStore) {
         // Newest events first, keep what is still on screen, waiting before ready.
         let kept = current.filter { old in !newItems.contains { $0.id == old.id } }
         var merged = Array((newItems + kept).prefix(PopupController.maxItems))
         merged.sort { ($0.group == .waiting ? 0 : 1) < ($1.group == .waiting ? 0 : 1) }
         current = merged
+        if let alert = usageAlert { currentAlert = alert }
 
         let root = PopupView(
             items: merged,
+            usageAlert: currentAlert,
             store: store,
+            settings: store.settings,
             onClose: { [weak self] in self?.hide() },
             onHover: { [weak self] hovering in
                 if hovering { self?.cancelHide() } else { self?.scheduleHide() }
+            },
+            onEditing: { [weak self] editing in
+                self?.editing = editing
+                if editing { self?.cancelHide() } else { self?.scheduleHide() }
             }
         )
         let hosting = NSHostingView(rootView: root)
@@ -88,6 +98,8 @@ final class PopupController {
     func hide() {
         cancelHide()
         current = []
+        currentAlert = nil
+        editing = false
         panel?.orderOut(nil)
     }
 
@@ -97,6 +109,7 @@ final class PopupController {
     }
 
     func scheduleHide() {
+        guard !editing else { return }
         hideTask?.cancel()
         hideTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(PopupController.visibleSeconds * 1_000_000_000))
@@ -121,15 +134,26 @@ final class PopupController {
 
 struct PopupView: View {
     let items: [QueueItem]
+    let usageAlert: UsageAlert?
     @ObservedObject var store: QueueStore
+    @ObservedObject var settings: AppSettings
     let onClose: @MainActor () -> Void
     let onHover: @MainActor (Bool) -> Void
+    let onEditing: @MainActor (Bool) -> Void
 
+    private var t: L10n { settings.t }
     private var hasWaiting: Bool { items.contains { $0.group == .waiting } }
-    private var accent: Color { hasWaiting ? .orange : .green }
+
+    private var accent: Color {
+        if hasWaiting { return .orange }
+        if items.isEmpty, let alert = usageAlert { return UsageBar.color(for: alert.window.usedPercentage) }
+        return .green
+    }
+
     private var title: String {
-        if hasWaiting { return "Precisa de você" }
-        return items.count == 1 ? "Ficou pronto" : "Ficaram prontos"
+        if hasWaiting { return t("Needs you", "Precisa de você") }
+        if items.isEmpty { return t("Plan usage", "Uso do plano") }
+        return items.count == 1 ? t("Ready", "Ficou pronto") : t("Ready", "Ficaram prontos")
     }
 
     var body: some View {
@@ -140,15 +164,22 @@ struct PopupView: View {
                 Spacer()
                 Button { onClose() } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
-                    .help("Fechar")
+                    .help(t("Close", "Fechar"))
+            }
+            if let alert = usageAlert {
+                UsageAlertRow(alert: alert, pace: alert.kind == .fiveHour ? store.pace : nil)
+                if !items.isEmpty { Divider().opacity(0.5) }
             }
             ForEach(items) { item in
-                ItemRow(item: item, store: store, afterAction: { onClose() })
+                ItemRow(item: item, store: store, afterAction: { onClose() }, onEditing: onEditing)
                 if item.id != items.last?.id {
                     Divider().opacity(0.5)
                 }
             }
-            Text("Some sozinho em alguns segundos e continua na fila.")
+            Text(items.isEmpty
+                 ? t("Hides by itself in a few seconds.", "Some sozinho em alguns segundos.")
+                 : t("Hides by itself in a few seconds and stays in the queue.",
+                     "Some sozinho em alguns segundos e continua na fila."))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -158,6 +189,41 @@ struct PopupView: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(accent.opacity(0.55), lineWidth: 1)
         )
+        .environmentObject(settings)
         .onHover { hovering in onHover(hovering) }
+    }
+}
+
+/// "5-hour limit at 82% · resets 14:40 (in 1 h 05)", plus the pace when it gets there first.
+struct UsageAlertRow: View {
+    let alert: UsageAlert
+    let pace: UsagePace?
+    @EnvironmentObject var settings: AppSettings
+
+    var body: some View {
+        let t = settings.t
+        let percent = Int(alert.window.usedPercentage.rounded())
+        let name = alert.kind == .fiveHour ? t("5-hour limit", "Limite de 5 horas") : t("Weekly limit", "Limite semanal")
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "gauge.with.dots.needle.67percent")
+                .font(.system(size: 18))
+                .foregroundStyle(UsageBar.color(for: alert.window.usedPercentage))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t("\(name) at \(percent)%", "\(name) em \(percent)%"))
+                    .font(.system(size: 13, weight: .semibold))
+                if let reset = alert.window.resetDate {
+                    let when = alert.kind == .fiveHour ? t.clock(reset) : t.dayAndTime(reset)
+                    Text(t("Resets \(when) (\(t.inTime(reset)))", "Renova \(when) (\(t.inTime(reset)))"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let pace = pace, pace.beforeReset {
+                    Text(t("At this pace it reaches 100% at \(t.clock(pace.reachesFull)).",
+                           "Nesse ritmo chega a 100% às \(t.clock(pace.reachesFull))."))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
     }
 }

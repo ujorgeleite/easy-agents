@@ -1,7 +1,7 @@
 import AppKit
 import QueueCore
 
-/// "Abrir": takes you to where the session lives.
+/// "Open": takes you to where the session lives.
 enum Actions {
     static let claudeDesktopBundleId = "com.anthropic.claudefordesktop"
 

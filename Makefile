@@ -2,7 +2,7 @@
 # Run `make` (or `make help`) to list the commands.
 
 APP_NAME    := EasyAgents
-VERSION     := 1.0.0
+VERSION     := 1.1.0
 BUNDLE_ID   := dev.easyagents.EasyAgents
 INSTALL_DIR ?= $(HOME)/Applications
 APP_PATH    := $(INSTALL_DIR)/$(APP_NAME).app
@@ -13,7 +13,7 @@ PYTHON      ?= $(shell test -x /usr/bin/python3 && echo /usr/bin/python3 || comm
 AGENT_PLIST := $(HOME)/Library/LaunchAgents/$(BUNDLE_ID).plist
 
 .DEFAULT_GOAL := help
-.PHONY: help install uninstall update build test app hooks unhooks run stop restart dev status events autostart no-autostart clean
+.PHONY: help install uninstall update build test app hooks unhooks run stop restart dev status events doctor send autostart no-autostart clean
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "; printf "\nEasyAgents $(VERSION)\n\nUsage: make <command>\n\n"} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -31,9 +31,9 @@ update: ## Pull the latest code and reinstall
 	git pull --ff-only
 	@$(MAKE) --no-print-directory install
 
-uninstall: stop no-autostart unhooks ## Remove the app, the hooks and the login item (keeps ~/.fila)
+uninstall: stop no-autostart unhooks ## Remove the app, the hooks, the status line and the login item (keeps ~/.easy-agents)
 	@rm -rf "$(APP_PATH)"
-	@echo "✓ $(APP_NAME) removed. Collected data is still in ~/.fila (delete it with: rm -rf ~/.fila)"
+	@echo "✓ $(APP_NAME) removed. Collected data is still in ~/.easy-agents (delete it with: rm -rf ~/.easy-agents)"
 
 build: ## Build the release binary
 	swift build -c release
@@ -54,11 +54,11 @@ app: build ## Package dist/EasyAgents.app (menu bar only, ad-hoc signed)
 	@codesign --force --sign - "$(DIST_APP)" >/dev/null 2>&1 || echo "! codesign failed; the app still runs on this Mac"
 	@echo "✓ Packaged $(DIST_APP)"
 
-hooks: ## Install the Claude Code hooks (backs up ~/.claude/settings.json)
-	@$(PYTHON) probe/install.py
+hooks: ## Install the Claude Code hooks and status line (backs up ~/.claude/settings.json)
+	@$(PYTHON) scripts/install.py
 
-unhooks: ## Remove only the EasyAgents hooks
-	@$(PYTHON) probe/install.py --uninstall
+unhooks: ## Remove only the EasyAgents hooks and status line (restores yours)
+	@$(PYTHON) scripts/install.py --uninstall
 
 run: ## Start the installed app
 	@open "$(APP_PATH)"
@@ -73,10 +73,16 @@ dev: build stop ## Build and run straight from .build (for development)
 	@echo "✓ Running $(BINARY)"
 
 status: ## Print the queue in the terminal, with the reason for each session
-	@$(PYTHON) probe/fila_status.py -v
+	@$(PYTHON) scripts/status.py -v
 
 events: ## Print the last 30 hook events
-	@$(PYTHON) probe/fila_status.py --events 30
+	@$(PYTHON) scripts/status.py --events 30
+
+doctor: ## Check that the hooks, the status line and the data are working
+	@$(PYTHON) scripts/doctor.py
+
+send: ## Message a session like the widget does: make send TO=<id prefix> MSG="text" (no TO lists them)
+	@if [ -z "$(TO)" ]; then $(PYTHON) scripts/send.py --list; else $(PYTHON) scripts/send.py "$(TO)" "$(MSG)"; fi
 
 autostart: ## Start EasyAgents when you log in
 	@mkdir -p "$(dir $(AGENT_PLIST))"

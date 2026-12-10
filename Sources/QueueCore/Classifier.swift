@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decides which group a session belongs to. Port of `probe/fila_status.py`.
+/// Decides which group a session belongs to. Mirrors `scripts/status.py`.
 public enum Classifier {
     public static let staleWaitingDays: Double = 7
     public static let workingSilenceMinutes: Double = 30
@@ -14,7 +14,7 @@ public enum Classifier {
 
     public struct Verdict: Sendable, Equatable {
         public let group: QueueGroup
-        public let reason: String
+        public let reason: Reason
     }
 
     // MARK: - Questions
@@ -54,13 +54,14 @@ public enum Classifier {
         let started = agent?.startedAt.map { $0 / 1000 }
         let isLive = agent?.pid != nil || agent?.kind == "background"
         let staleSeconds = staleWaitingDays * 86400
+        let staleDays = Int(staleWaitingDays)
 
         // 1. The live state from `claude agents` wins when it is explicit.
         if status == "waiting" {
-            return Verdict(group: .waiting, reason: "pedido aberto: \(agent?.waitingFor ?? "?")")
+            return Verdict(group: .waiting, reason: .openPrompt(agent?.waitingFor ?? "?"))
         }
         if status == "busy" || bstate == "working" {
-            return Verdict(group: .working, reason: "trabalhando agora")
+            return Verdict(group: .working, reason: .workingNow)
         }
 
         // 2. Hook data.
@@ -71,31 +72,31 @@ public enum Classifier {
             case "waiting":
                 let detail = hook.waitingDetail ?? hook.waitingFor ?? "?"
                 if elapsed > staleSeconds {
-                    return Verdict(group: .open, reason: "esperando há mais de \(Int(staleWaitingDays)) dias: \(detail)")
+                    return Verdict(group: .open, reason: .staleWaiting(days: staleDays, detail: detail))
                 }
-                return Verdict(group: .waiting, reason: "\(waitingLabel(hook.waitingFor)): \(detail)")
+                return Verdict(group: .waiting, reason: .waiting(kind: hook.waitingFor, detail: detail))
             case "working":
                 if elapsed < workingSilenceMinutes * 60 {
-                    return Verdict(group: .working, reason: "turno em curso")
+                    return Verdict(group: .working, reason: .turnRunning)
                 }
-                return Verdict(group: .open, reason: "parou no meio")
+                return Verdict(group: .open, reason: .stoppedMidTurn)
             case "stopped":
                 if isQuestion(hook.lastMessage) {
                     if elapsed > staleSeconds {
-                        return Verdict(group: .open, reason: "pergunta sem resposta há mais de \(Int(staleWaitingDays)) dias")
+                        return Verdict(group: .open, reason: .staleQuestion(days: staleDays))
                     }
-                    return Verdict(group: .waiting, reason: "pergunta no texto")
+                    return Verdict(group: .waiting, reason: .asksQuestion)
                 }
-                return Verdict(group: .ready, reason: "terminou o turno")
+                return Verdict(group: .ready, reason: .finished)
             case "failed":
-                return Verdict(group: .open, reason: "erro: \(hook.error ?? "?")")
+                return Verdict(group: .open, reason: .failed(hook.error ?? "?"))
             case "ended":
                 if let before = hook.stateBeforeEnd, before == "working" || before == "waiting" {
-                    return Verdict(group: .open, reason: "fechada no meio")
+                    return Verdict(group: .open, reason: .closedMidTurn)
                 }
-                return Verdict(group: .closed, reason: "fechada")
+                return Verdict(group: .closed, reason: .closed)
             case "started":
-                return Verdict(group: isLive ? .noData : .closed, reason: "aberta, ainda sem prompt")
+                return Verdict(group: isLive ? .noData : .closed, reason: .startedNoPrompt)
             default:
                 break
             }
@@ -104,25 +105,16 @@ public enum Classifier {
         // 3. Only `claude agents`.
         if bstate == "blocked" {
             if let s = started, t - s > staleSeconds {
-                return Verdict(group: .open, reason: "background bloqueada há \(Int((t - s) / 86400)) d")
+                return Verdict(group: .open, reason: .backgroundBlockedFor(days: Int((t - s) / 86400)))
             }
-            return Verdict(group: .waiting, reason: "background bloqueada")
+            return Verdict(group: .waiting, reason: .backgroundBlocked)
         }
-        if bstate == "done" { return Verdict(group: .ready, reason: "background concluída") }
+        if bstate == "done" { return Verdict(group: .ready, reason: .backgroundDone) }
         if let b = bstate, b == "failed" || b == "stopped" {
-            return Verdict(group: .open, reason: "background \(b)")
+            return Verdict(group: .open, reason: .backgroundEnded(b))
         }
-        if status == "idle" { return Verdict(group: .noData, reason: "idle, sem dados do hook") }
-        return Verdict(group: .noData, reason: "sem sinal")
-    }
-
-    static func waitingLabel(_ waitingFor: String?) -> String {
-        switch waitingFor {
-        case "permission", "permission_prompt": return "permissão"
-        case "elicitation_dialog": return "pergunta de um MCP"
-        case "agent_needs_input": return "precisa de você"
-        default: return waitingFor ?? "esperando"
-        }
+        if status == "idle" { return Verdict(group: .noData, reason: .idleNoData) }
+        return Verdict(group: .noData, reason: .noSignal)
     }
 
     // MARK: - Origin and project
@@ -158,12 +150,33 @@ public enum Classifier {
         }
         return (cwd as NSString).lastPathComponent
     }
+
+    // MARK: - Progress
+
+    static func taskProgress(_ tasks: [HookTask]?) -> TaskProgress? {
+        guard let tasks = tasks, !tasks.isEmpty else { return nil }
+        let done = tasks.filter { $0.status == "completed" }.count
+        let current = tasks.first { $0.status == "in_progress" }
+        return TaskProgress(done: done, total: tasks.count, current: current?.activeForm ?? current?.subject)
+    }
+
+    static func activity(_ hook: HookActivity?) -> Activity? {
+        guard let hook = hook, let tool = hook.tool, let started = hook.startedAt else { return nil }
+        return Activity(tool: tool, detail: hook.detail,
+                        startedAt: Date(timeIntervalSince1970: started),
+                        running: hook.running ?? false,
+                        endedAt: hook.endedAt.map { Date(timeIntervalSince1970: $0) })
+    }
 }
 
-/// Merges both sources into the ordered queue.
+/// Merges all sources into the ordered queue.
 public enum QueueBuilder {
-    public static func build(agents: [AgentEntry], hooks: [String: HookState],
-                             dismissed: [String: Double], now: Date) -> [QueueItem] {
+    public static func build(agents: [AgentEntry],
+                             hooks: [String: HookState],
+                             dismissed: [String: Double],
+                             now: Date,
+                             statusLines: [String: SessionStatusLine] = [:],
+                             liveLines: [String: String] = [:]) -> [QueueItem] {
         var pairs: [String: (agent: AgentEntry?, hook: HookState?)] = [:]
         for agent in agents {
             guard let sid = agent.sessionId ?? agent.id else { continue }
@@ -182,13 +195,22 @@ public enum QueueBuilder {
             let verdict = Classifier.classify(agent: agent, hook: hook, now: now)
             let sinceSeconds = hook?.stateSince ?? hook?.lastEventAt
                 ?? agent?.startedAt.map { $0 / 1000 } ?? now.timeIntervalSince1970
-            // "Tirar da fila": hidden until the session changes state again.
+            // "Remove from queue": hidden until the session changes state again.
             // 1 s of slack in case the time is rounded on the way through Date.
             if let dismissedAt = dismissed[sid], dismissedAt + 1 >= sinceSeconds { continue }
 
             let cwd = agent?.cwd ?? hook?.cwd
             let name = agent?.name ?? hook?.title
-                ?? hook?.firstPrompt.map { String($0.prefix(70)) } ?? "(sem nome)"
+                ?? hook?.firstPrompt.map { String($0.prefix(70)) } ?? "(—)"
+            let status = statusLines[sid]
+            let turn = hook?.turn
+            let isWorking = verdict.group == .working
+            var pending: PendingPermission?
+            if verdict.group == .waiting, let p = hook?.permission, let requestId = p.id {
+                pending = PendingPermission(requestId: requestId, tool: p.tool, detail: p.detail,
+                                            askedAt: p.at.map { Date(timeIntervalSince1970: $0) })
+            }
+
             items.append(QueueItem(
                 id: sid,
                 group: verdict.group,
@@ -203,7 +225,23 @@ public enum QueueBuilder {
                 isLive: agent?.pid != nil || agent?.kind == "background",
                 lastMessage: hook?.lastMessage,
                 lastPrompt: hook?.lastPrompt,
-                asksQuestion: verdict.group == .waiting && agent?.status != "waiting" && hook?.state == "stopped"
+                asksQuestion: verdict.reason == .asksQuestion,
+                activity: Classifier.activity(hook?.activity),
+                tasks: Classifier.taskProgress(hook?.tasks),
+                turnStartedAt: turn?.startedAt.map { Date(timeIntervalSince1970: $0) },
+                turnDuration: turn?.duration,
+                toolCount: turn?.toolCount ?? 0,
+                filesChanged: turn?.files?.count ?? 0,
+                subagents: isWorking ? (turn?.subagents ?? 0) : 0,
+                lastEventAt: hook?.lastEventAt.map { Date(timeIntervalSince1970: $0) },
+                liveLine: isWorking ? liveLines[sid] : nil,
+                contextPercentage: status?.contextPercentage,
+                model: status?.model,
+                linesAdded: status?.linesAdded,
+                linesRemoved: status?.linesRemoved,
+                socketPath: hook?.socket,
+                transcriptPath: hook?.transcriptPath,
+                permission: pending
             ))
         }
 

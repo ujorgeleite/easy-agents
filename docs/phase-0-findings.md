@@ -33,14 +33,23 @@ Claude Desktop documents only `claude://code/new`. Its app bundle also handles t
 
 | Link | Result |
 |---|---|
-| `claude://resume?session=<session_id>` | Opens that session in Desktop. Used by "Abrir". |
+| `claude://resume?session=<session_id>` | Opens that session in Desktop. Used by "Open". |
 | `claude://code/needs-input` | Opens Desktop's list of sessions waiting on you. |
 | `claude://code/continue?session=<session_id>` | Did not open the given session. |
 
-These are undocumented and may change with a Desktop update, so "Abrir" falls back to bringing Desktop forward.
+These are undocumented and may change with a Desktop update, so "Open" falls back to bringing Desktop forward.
 
 ## Notes
 
 - `Notification` with `idle_prompt` arrives ~60 s after `Stop` and must not change the state.
 - Desktop `SessionStart` has no `model` field; terminal sessions do.
 - In "Auto" permission mode no permission prompt appears, so test permissions in the mode that asks first.
+
+## Findings for 1.1 (2026-12-10)
+
+| Question | Result |
+|---|---|
+| Where do plan limits come from? | The status line input: `rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` and `resets_at` (epoch seconds). Only on Pro and Max plans, and only after the first answer of a session. |
+| Can another process message a live session? | Yes, through its inbox socket. Hooks get its path in `CLAUDE_CODE_MESSAGING_SOCKET`. Claude Code's own help text shows the format: an auth line, `{"type":"auth","token":"$CLAUDE_CODE_MESSAGING_TOKEN"}`, then a stream-json user message, `{"type":"user","message":{"role":"user","content":"hello"}}`, one JSON object per line. |
+| Do cloud sessions show up? | No. A Claude Code session running in the cloud (opened from the Claude app) is not in `claude agents --json --all` on the Mac and does not run the local hooks. |
+| Live progress | `PreToolUse` / `PostToolUse` give the current tool and its input; `TaskCreated` / `TaskCompleted` and the `TodoWrite`, `TaskCreate` and `TaskUpdate` tool calls give the task list; the transcript's last assistant text gives Claude's last sentence. |

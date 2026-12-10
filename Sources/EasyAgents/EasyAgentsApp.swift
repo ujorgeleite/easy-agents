@@ -12,16 +12,20 @@ enum EasyAgentsMain {
             withExtendedLifetime(delegate) { app.run() }
         }
     }
+
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var settings: AppSettings?
     private var store: QueueStore?
     private var statusBar: StatusBarController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let store = QueueStore()
+        let settings = AppSettings()
+        let store = QueueStore(settings: settings)
+        self.settings = settings
         self.store = store
-        statusBar = StatusBarController(store: store)
+        statusBar = StatusBarController(store: store, settings: settings)
     }
 }

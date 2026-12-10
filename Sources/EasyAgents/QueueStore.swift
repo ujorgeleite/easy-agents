@@ -2,14 +2,19 @@ import AppKit
 import Foundation
 import QueueCore
 
-/// Keeps the queue fresh and pops the widget up when something new needs you.
-/// Hook files are read every 2 s (cheap). `claude agents` runs every 4 s while
-/// a session is working (so a permission prompt shows up fast), otherwise every 15 s.
+/// Keeps the queue and the plan usage fresh, and pops the widget up when something needs you.
+///
+/// Hook, status line and usage files are read every 2 s (cheap). `claude agents` runs every
+/// 4 s while a session is working (so a permission prompt shows up fast), otherwise every 15 s.
 @MainActor
 final class QueueStore: ObservableObject {
     @Published private(set) var items: [QueueItem] = []
     @Published private(set) var agentsError: String?
     @Published private(set) var updatedAt: Date?
+    @Published private(set) var usage: UsageSnapshot?
+    @Published private(set) var pace: UsagePace?
+
+    let settings: AppSettings
 
     private var agents: [AgentEntry] = []
     private var lastAgentsLoad = Date.distantPast
@@ -18,18 +23,25 @@ final class QueueStore: ObservableObject {
 
     private let popup = PopupController()
     private var seenAlertKeys: Set<String> = []
+    private var seenUsageAlerts: Set<String> = []
     private var primed = false
+
+    /// What you typed in a card and did not send yet, by session. Survives the card moving between groups.
+    var drafts: [String: String] = [:]
 
     /// The queue panel is on screen: no pop-up on top of it.
     var panelIsOpen = false
-    /// Called after "Abrir" so the queue panel can close itself.
+    /// Called after "Open" so the queue panel can close itself.
     var onOpenSession: (@MainActor () -> Void)?
 
     static let hookInterval: TimeInterval = 2
     static let agentsInterval: TimeInterval = 15
     static let busyAgentsInterval: TimeInterval = 4
+    /// Usage levels that pop up a warning, once per window.
+    static let usageAlertLevels: [Double] = [80, 95]
 
-    init() {
+    init(settings: AppSettings) {
+        self.settings = settings
         refresh(forceAgents: true)
         timer = Timer.scheduledTimer(withTimeInterval: Self.hookInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
@@ -50,25 +62,58 @@ final class QueueStore: ObservableObject {
         let cachedAgents = agents
 
         Task.detached(priority: .utility) { [weak self] in
+            let now = Date()
             let result: AgentsResult? = needAgents ? AgentsSource.load() : nil
-            let hooks = HookSource.load()
-            let dismissed = DismissStore.load()
             let entries = result?.entries ?? cachedAgents
-            let built = QueueBuilder.build(agents: entries, hooks: hooks, dismissed: dismissed, now: Date())
-            await self?.apply(result: result, built: built)
+            let hooks = HookSource.load(now: now)
+            let snapshot = Snapshot(
+                built: QueueBuilder.build(
+                    agents: entries,
+                    hooks: hooks,
+                    dismissed: DismissStore.load(),
+                    now: now,
+                    statusLines: StatusLineSource.load(),
+                    liveLines: QueueStore.liveLines(hooks: hooks, agents: entries)
+                ),
+                usage: UsageSource.load()?.current(now: now),
+                history: UsageSource.history()
+            )
+            await self?.apply(result: result, snapshot: snapshot)
         }
     }
 
-    private func apply(result: AgentsResult?, built: [QueueItem]) {
+    private struct Snapshot: Sendable {
+        let built: [QueueItem]
+        let usage: UsageSnapshot?
+        let history: [UsageSample]
+    }
+
+    /// The last sentence Claude wrote, for each session that is working right now.
+    nonisolated private static func liveLines(hooks: [String: HookState], agents: [AgentEntry]) -> [String: String] {
+        let busy = Set(agents.filter { $0.status == "busy" || $0.state == "working" }
+            .compactMap { $0.sessionId ?? $0.id })
+        var lines: [String: String] = [:]
+        for (sid, hook) in hooks where hook.state == "working" || busy.contains(sid) {
+            guard let path = hook.transcriptPath,
+                  let line = TranscriptReader.lastAssistantLine(path: path) else { continue }
+            lines[sid] = line
+        }
+        return lines
+    }
+
+    private func apply(result: AgentsResult?, snapshot: Snapshot) {
         if let result = result {
             agents = result.entries
             agentsError = result.error
             lastAgentsLoad = Date()
         }
-        if items != built { items = built }
+        if items != snapshot.built { items = snapshot.built }
+        if usage != snapshot.usage { usage = snapshot.usage }
+        let newPace = UsagePace.estimate(window: snapshot.usage?.fiveHour, samples: snapshot.history)
+        if pace != newPace { pace = newPace }
         updatedAt = Date()
         refreshing = false
-        popIfSomethingNew(built)
+        popIfSomethingNew(snapshot.built)
     }
 
     func hidePopup() {
@@ -80,21 +125,73 @@ final class QueueStore: ObservableObject {
         items.removeAll { $0.id == item.id }
     }
 
-    // MARK: - Pop-up
+    // MARK: - Talking to sessions
+
+    /// Sends text to the session off the main thread.
+    func send(_ text: String, to item: QueueItem) async -> MessageSender.Outcome {
+        let outcome = await Task.detached(priority: .userInitiated) {
+            MessageSender.send(text, to: item)
+        }.value
+        if case .failed = outcome {} else { drafts[item.id] = nil }
+        refresh(forceAgents: true)
+        return outcome
+    }
+
+    /// Answers a permission prompt. The hook waiting in the session picks it up.
+    func decide(_ item: QueueItem, allow: Bool) {
+        guard let permission = item.permission else { return }
+        PermissionDecision.write(requestId: permission.requestId, allow: allow)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            self?.refresh(forceAgents: true)
+        }
+    }
+
+    // MARK: - Pop-ups
 
     private func alertKey(_ item: QueueItem) -> String {
         "\(item.id)|\(item.group.rawValue)|\(Int(item.since.timeIntervalSince1970))"
     }
 
-    /// Pops up for sessions that just started waiting on you or just finished.
-    /// Nothing pops for what was already there when the app started.
+    /// Pops up for sessions that just started waiting on you or just finished, and when
+    /// usage crosses 80% or 95%. Nothing pops for what was already there when the app started.
     private func popIfSomethingNew(_ built: [QueueItem]) {
         let alertable = built.filter { $0.group == .waiting || $0.group == .ready }
-        if primed {
+        let crossed = usageCrossings()
+        if primed && !panelIsOpen {
             let fresh = alertable.filter { !seenAlertKeys.contains(alertKey($0)) }
-            if !fresh.isEmpty && !panelIsOpen { popup.show(fresh, store: self) }
+            let freshUsage = crossed.filter { !seenUsageAlerts.contains($0.key) }
+            if !fresh.isEmpty || !freshUsage.isEmpty {
+                popup.show(fresh, usageAlert: freshUsage.max { $0.level < $1.level }, store: self)
+            }
         }
         seenAlertKeys = Set(alertable.map(alertKey))
+        seenUsageAlerts.formUnion(crossed.map(\.key))
         primed = true
     }
+
+    private func usageCrossings() -> [UsageAlert] {
+        guard let usage = usage else { return [] }
+        var alerts: [UsageAlert] = []
+        let windows: [(UsageAlert.Kind, UsageWindow?)] = [(.fiveHour, usage.fiveHour), (.sevenDay, usage.sevenDay)]
+        for (kind, window) in windows {
+            guard let window = window else { continue }
+            for level in Self.usageAlertLevels where window.usedPercentage >= level {
+                alerts.append(UsageAlert(kind: kind, level: level, window: window))
+            }
+        }
+        return alerts
+    }
+}
+
+/// "You reached 80% of the 5-hour limit".
+struct UsageAlert: Equatable {
+    enum Kind: String { case fiveHour, sevenDay }
+
+    let kind: Kind
+    let level: Double
+    let window: UsageWindow
+
+    /// Once per level and per window: a new window (new reset time) can alert again.
+    var key: String { "\(kind.rawValue)|\(Int(level))|\(Int(window.resetsAt ?? 0))" }
 }
