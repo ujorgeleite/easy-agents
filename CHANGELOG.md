@@ -7,6 +7,7 @@
 - Live cards for working sessions: the tool Claude is using and for how long, progress through its task list, the last sentence it wrote, turn time, actions, files edited, subagents and context used, and a warning when a session goes quiet.
 - Message a session from its card: answer a question, send the next prompt, or leave a note for a working session. Uses Claude Code's cross-session inbox; closed sessions continue with `claude --bg --resume`.
 - Plan usage widget: 5-hour and weekly limits, reset times, and a projection from the pace of the last 30 minutes. Optional percentage in the menu bar (`2 · 72%`) and a pop-up at 80% and 95%.
+- Plan usage also works in Claude Desktop, which does not run the status line: the app asks Anthropic for it every 3 minutes with Claude Code's own sign-in, and has Claude Code renew that sign-in (`claude -p /usage`) when it expires. On by default, "Fetch plan usage from Anthropic" in the gear menu. `EasyAgents --fetch-usage` asks once from the terminal.
 - Allow or deny permission prompts from the widget, opt-in and off by default.
 - English and Brazilian Portuguese, with a language picker in the new gear menu.
 - Ready cards show how long the turn took, files changed and lines added/removed.

@@ -68,9 +68,10 @@ Running several Claude Code sessions in parallel works well until you lose track
 ```
 
 1. **Claude Code hooks.** `scripts/hook.py` runs on 15 hook events (session start and end, each prompt, each tool call, permission requests, notifications, tasks, subagents, compaction, stop) and keeps each session's state in `~/.easy-agents/`. Hooks run the same way in the terminal and in the Code tab of Claude Desktop. This is what tells "finished" apart from "ended with a question", what Claude is doing now, and where a session came from.
-2. **The status line.** `scripts/statusline.py` receives the plan limits (`rate_limits`) and the context used, which Claude Code sends to the status line after each answer. If you already had a status line, it keeps running and showing the same thing: ours runs yours and prints its output.
-3. **`claude agents --json --all`.** The live list of sessions, the state of background sessions and open permission prompts. Polled every 4 s while a session is working and every 15 s otherwise.
-4. **The app** merges everything, classifies each session, reads the end of working sessions' transcripts for Claude's last sentence, and keeps the panel up to date every 2 s.
+2. **The status line.** `scripts/statusline.py` receives the plan limits (`rate_limits`) and the context used, which Claude Code sends to the status line after each answer. If you already had a status line, it keeps running and showing the same thing: ours runs yours and prints its output. Claude Desktop (the Code tab) does not run the status line, so:
+3. **Plan usage from Anthropic.** Every 3 minutes the app asks `api.anthropic.com/api/oauth/usage`, the endpoint behind Claude Code's `/usage`, with the sign-in Claude Code keeps in the Keychain (`Claude Code-credentials`). Desktop sessions do not renew that sign-in, so when it has expired the app runs `claude -p /usage` once: a local command that has Claude Code renew it, with no model call, no hooks and no saved session. The answer goes to `usage.json` in the status line's format. Turn it off in the gear menu.
+4. **`claude agents --json --all`.** The live list of sessions, the state of background sessions and open permission prompts. Polled every 4 s while a session is working and every 15 s otherwise.
+5. **The app** merges everything, classifies each session, reads the end of working sessions' transcripts for Claude's last sentence, and keeps the panel up to date every 2 s.
 
 How the data was validated is in [docs/phase-0-findings.md](docs/phase-0-findings.md).
 
@@ -144,6 +145,7 @@ The gear menu in the panel:
 |---|---|
 | Language: English or Português (Brasil) | your system language |
 | Show usage in the menu bar | on |
+| Fetch plan usage from Anthropic | on |
 | Allow or deny permissions from the widget | off |
 
 ### From the terminal
@@ -186,9 +188,9 @@ Run `make` alone to list them.
 
 ## Privacy
 
-- Nothing leaves your Mac. EasyAgents makes no network requests.
+- EasyAgents makes one network request: every 3 minutes it asks Anthropic (`api.anthropic.com`) for your plan usage. Nothing else leaves your Mac. Turn it off with "Fetch plan usage from Anthropic" in the gear menu.
 - `~/.easy-agents/` keeps, per session: its state, its folder, where it was started, the first 300 characters of your last prompt, the last 1,200 characters of Claude's last answer, the tool it is using with a short detail (a command or a file name), its task list, and the path of its inbox socket.
-- Plan usage comes from the status line: the limits Claude Code itself passes to it. EasyAgents does not call any Anthropic API and never reads your account credentials.
+- For that request the app reads the access token Claude Code keeps in the Keychain, through `/usr/bin/security`, the same tool Claude Code uses. The token is only sent to Anthropic in that request: it is never logged, stored or shown. With the setting off, plan usage comes only from the status line, and no credentials are read.
 - The hook reads only a fixed list of environment variables (entry point, app bundle id, terminal name, inbox socket path). It never reads tokens or keys.
 - The app reads the last lines of a working session's transcript to show Claude's last sentence. It does not store them.
 - Delete everything with `make uninstall && rm -rf ~/.easy-agents`.
@@ -197,7 +199,7 @@ Run `make` alone to list them.
 
 - **Only sessions that run on your Mac.** Claude Code sessions that run in the cloud (for example, a cloud session opened from the Claude app) do not run the local hooks and are not listed by `claude agents`, so they do not show up.
 - **Undocumented pieces.** Opening a Desktop session uses `claude://resume?session=<id>`, and the inbox message format is the one Claude Code documents in its own help text. A Claude Code or Desktop update can change either; EasyAgents falls back to bringing the app forward, and `make send` shows what the socket answers.
-- **Plan usage needs a recent answer.** The numbers are as fresh as the last answer in any session; the card says when they were updated.
+- **Plan usage uses an undocumented endpoint.** If Anthropic changes it, the card says it could not get the usage, and the status line (terminal sessions) still feeds it. The card says when the numbers were updated.
 
 ## Troubleshooting
 
@@ -205,7 +207,7 @@ Run `make` alone to list them.
 |---|---|
 | Something is missing or looks stale | Run `make doctor` first. |
 | A session says "No hook data" | It was opened before the hooks were installed. It fills in after its next turn. |
-| No usage card numbers | Check `make doctor`. Usage needs a Pro or Max plan and at least one answer after the install. |
+| No usage card numbers | The card says why. Run `~/Applications/EasyAgents.app/Contents/MacOS/EasyAgents --fetch-usage` to ask once and see the answer, and `make doctor`. Usage needs Claude Code signed in with a Pro or Max plan. |
 | No message field on a live session | It has not reported its inbox yet (next hook event), or it is waiting on a permission, which a message cannot answer. |
 | "Not sent: …" under the message field | Run `make send TO=<id>` to see what the session's socket answers, and open an issue with it. |
 | An orange error at the bottom of the panel | `claude agents --json --all` failed. Check `claude --version`, or set `EASY_AGENTS_CLAUDE`. |
