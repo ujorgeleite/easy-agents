@@ -11,6 +11,12 @@ final class AppSettings: ObservableObject {
         static let approveFromWidget = "approveFromWidget"
         static let fetchUsage = "fetchUsageFromAnthropic"
         static let taskStyle = "taskStyle"
+        static let phoneEnabled = "phoneEnabled"
+    }
+
+    /// The iPhone app can connect over the local network (see PhoneBridge).
+    @Published var phoneEnabled: Bool {
+        didSet { UserDefaults.standard.set(phoneEnabled, forKey: Keys.phoneEnabled) }
     }
 
     /// How a working card shows Claude's task list.
@@ -48,6 +54,7 @@ final class AppSettings: ObservableObject {
         showUsageInMenuBar = defaults.object(forKey: Keys.showUsageInMenuBar) as? Bool ?? true
         approveFromWidget = defaults.bool(forKey: Keys.approveFromWidget)
         fetchUsage = defaults.object(forKey: Keys.fetchUsage) as? Bool ?? true
+        phoneEnabled = defaults.bool(forKey: Keys.phoneEnabled)
         taskStyle = defaults.string(forKey: Keys.taskStyle).flatMap(TaskStyle.init(rawValue:)) ?? .trail
         HookSettings(approveFromWidget: approveFromWidget, approvalWaitSeconds: Self.approvalWaitSeconds).save()
     }

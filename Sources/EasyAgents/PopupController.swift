@@ -37,6 +37,20 @@ final class PopupController {
 
     private var panel: PopupPanel?
     private var hideTask: Task<Void, Never>?
+    private var screenObserver: NSObjectProtocol?
+
+    init() {
+        // Follow the main display when it changes (System Settings, a monitor plugged in or out,
+        // the lid closed), also while the pop-up is on screen.
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self = self, let panel = self.panel, panel.isVisible else { return }
+                self.place(panel, size: panel.frame.size)
+            }
+        }
+    }
     private var current: [QueueItem] = []
     private var currentAlert: UsageAlert?
     private var editing = false
@@ -101,6 +115,8 @@ final class PopupController {
         currentAlert = nil
         editing = false
         panel?.orderOut(nil)
+        // Let the view go, so Meu querido stops animating while nobody sees him.
+        panel?.contentView = nil
     }
 
     func cancelHide() {
@@ -126,7 +142,7 @@ final class PopupController {
 
     /// Top-right corner of the screen with the menu bar, just under it.
     private func place(_ panel: NSPanel, size: NSSize) {
-        guard let frame = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame else { return }
+        guard let frame = MainDisplay.visibleFrame else { return }
         let origin = NSPoint(x: frame.maxX - size.width - 12, y: frame.maxY - size.height - 10)
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
     }
@@ -159,8 +175,11 @@ struct PopupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Circle().fill(accent).frame(width: 9, height: 9)
+                Mascot(mood: hasWaiting ? .alert : (items.isEmpty ? .calm : .happy))
+                    .frame(width: 34, height: 34)
+                    .padding(.vertical, -6)
                 Text(title).font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(accent)
                 Spacer()
                 Button { onClose() } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)

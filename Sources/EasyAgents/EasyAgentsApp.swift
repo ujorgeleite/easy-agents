@@ -58,5 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.settings = settings
         self.store = store
         statusBar = StatusBarController(store: store, settings: settings)
+        PhonePairingWindow.bridge = PhoneBridge(store: store, settings: settings)
     }
 }

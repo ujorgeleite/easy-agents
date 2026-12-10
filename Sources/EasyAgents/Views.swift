@@ -47,19 +47,9 @@ struct QueuePanel: View {
     /// A column of separate widgets, like the macOS widgets on the desktop.
     private var column: some View {
         VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 8) {
-                header
-                if visibleCount == 0 {
-                    Text(t("Nothing in the queue right now.", "Nada na fila agora."))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                }
-                footer
-            }
-            .padding(12)
-            .widgetBackground()
+            QueueSummaryWidget(store: store)
+                .padding(12)
+                .widgetBackground()
 
             UsageWidget(usage: store.usage, pace: store.pace, failure: store.usageFailure)
                 .padding(12)
@@ -67,7 +57,7 @@ struct QueuePanel: View {
 
             ForEach(QueueGroup.visible, id: \.self) { group in
                 let items = store.items(in: group)
-                if !items.isEmpty {
+                if !items.isEmpty && (store.filter == nil || store.filter == group) {
                     GroupWidget(group: group, items: items, store: store)
                 }
             }
@@ -76,13 +66,43 @@ struct QueuePanel: View {
         .padding(QueuePanelController.shadowMargin)
     }
 
+}
+
+/// The first widget: the app's name, "live", and how many sessions are in each group.
+struct QueueSummaryWidget: View {
+    @ObservedObject var store: QueueStore
+    @EnvironmentObject var settings: AppSettings
+
+    private var t: L10n { settings.t }
+
+    private var visibleCount: Int {
+        store.items.filter { QueueGroup.visible.contains($0.group) }.count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            summary
+            footer
+        }
+    }
+
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
+            Mascot(mood: store.mascotMood, animated: store.panelIsOpen)
+                .frame(width: 40, height: 40)
+                .padding(.vertical, -4)
+                .help(store.mascotMood == .alert ? t("Meu querido: someone needs you", "Meu querido: alguém precisa de você")
+                                                  : t("Meu querido is keeping an eye on things", "O Meu querido está de olho"))
             VStack(alignment: .leading, spacing: 1) {
-                Text(t("Agent queue", "Fila de agentes")).font(.system(size: 15, weight: .semibold))
-                HStack(spacing: 5) {
-                    Circle().fill(Color.green).frame(width: 6, height: 6)
-                    Text(subtitle)
+                Text(t("Agent queue", "Fila de agentes")).font(.system(size: 14, weight: .semibold))
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    HStack(spacing: 5) {
+                        Circle().fill(Color.green).frame(width: 6, height: 6)
+                            .opacity(Int(context.date.timeIntervalSince1970) % 2 == 0 ? 1 : 0.35)
+                            .animation(.easeInOut(duration: 0.9), value: Int(context.date.timeIntervalSince1970))
+                        Text(subtitle)
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -95,9 +115,89 @@ struct QueuePanel: View {
         }
     }
 
+    /// One tile per group that needs a look: how many sessions are in it.
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach([QueueGroup.waiting, .working, .ready], id: \.self) { group in
+                    countTile(group)
+                }
+            }
+            if let filter = store.filter {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                        .foregroundStyle(filter.color)
+                    Text(t("Showing only: \(t.groupTitle(filter))", "Mostrando só: \(t.groupTitle(filter))"))
+                    if store.items(in: filter).isEmpty {
+                        Text(t("· nothing here now", "· nada aqui agora"))
+                    }
+                    Spacer(minLength: 4)
+                    Button(t("Show all", "Mostrar tudo")) { setFilter(nil) }
+                        .buttonStyle(.borderless)
+                        .font(.caption.weight(.medium))
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            } else if visibleCount == 0 {
+                Text(t("All quiet: no session needs you.", "Tudo tranquilo: nenhuma sessão precisa de você."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func setFilter(_ group: QueueGroup?) {
+        withAnimation(.easeOut(duration: 0.18)) { store.filter = group }
+    }
+
+    /// A count that is also a filter: click to see only that group, click again to see all.
+    private func countTile(_ group: QueueGroup) -> some View {
+        let count = store.items(in: group).count
+        let selected = store.filter == group
+        let dimmed = store.filter != nil && !selected
+        let active = count > 0 || selected
+        return Button {
+            setFilter(selected ? nil : group)
+        } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("\(count)")
+                        .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(active ? group.color : Color.secondary)
+                    Spacer(minLength: 2)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(group.color)
+                    }
+                }
+                Text(t.groupTitle(group))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(active ? group.color.opacity(selected ? 0.24 : 0.13) : Color.primary.opacity(0.04),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(active ? group.color.opacity(selected ? 0.7 : 0.28) : Color.clear,
+                              lineWidth: selected ? 1.5 : 1))
+            .opacity(dimmed ? 0.5 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(count == 0 && !selected)
+        .help(selected ? t("Show all groups", "Mostrar todos os grupos")
+                       : t("Show only \(t.groupTitle(group))", "Mostrar só \(t.groupTitle(group))"))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private var subtitle: String {
         let time = store.updatedAt.map { t.clock($0) } ?? t("loading…", "carregando…")
-        return t("\(visibleCount) in the queue · live · \(time)", "\(visibleCount) na fila · ao vivo · \(time)")
+        return t("live · updated \(time)", "ao vivo · atualizado \(time)")
     }
 
     @ViewBuilder
@@ -147,6 +247,7 @@ struct SettingsMenu: View {
             Toggle(t("Allow or deny permissions from the widget", "Permitir ou negar permissões pelo widget"),
                    isOn: $settings.approveFromWidget)
             Divider()
+            Button(t("Pair iPhone…", "Parear iPhone…")) { PhonePairingWindow.show(settings: settings) }
             Button(t("Quit EasyAgents", "Sair do EasyAgents")) { NSApp.terminate(nil) }
         } label: {
             Image(systemName: "gearshape")

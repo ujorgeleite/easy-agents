@@ -40,9 +40,8 @@ final class StatusBarController: NSObject {
         guard let button = statusItem.button else { return }
         let t = settings.t
         let waiting = store.waitingCount
-        let image = NSImage(systemSymbolName: waiting > 0 ? "square.stack.3d.up.fill" : "square.stack.3d.up",
-                            accessibilityDescription: t("Agent queue", "Fila de agentes"))
-        image?.isTemplate = true
+        let image = MenuBarGlyph.image(filled: waiting > 0)
+        image.accessibilityDescription = t("Agent queue", "Fila de agentes")
         button.image = image
 
         var parts: [String] = []
@@ -88,6 +87,11 @@ final class QueuePanelController {
             .store(in: &cancellables)
         }
         store.onOpenSession = { [weak self] in self?.close() }
+        // Main display changed in System Settings, a monitor came or went, the lid closed:
+        // move to the new main display right away.
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in Task { @MainActor in self?.layout() } }
+            .store(in: &cancellables)
     }
 
     func toggle() {
@@ -132,7 +136,7 @@ final class QueuePanelController {
     /// Top-right corner of the screen with the menu bar, as in the design.
     private func layout() {
         guard let panel = panel, let hosting = hosting else { return }
-        guard let frame = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame else { return }
+        guard let frame = MainDisplay.visibleFrame else { return }
         let fitting = hosting.fittingSize
         let size = NSSize(width: fitting.width, height: min(fitting.height, frame.height))
         let margin = QueuePanelController.shadowMargin
@@ -176,5 +180,48 @@ struct VisualEffectBackground: NSViewRepresentable {
 
     func updateNSView(_ view: NSVisualEffectView, context: Context) {
         view.material = material
+    }
+}
+
+/// Meu querido in the menu bar: his hard hat over two eyes, in one color so macOS can tint it.
+/// With someone waiting, the face fills in.
+enum MenuBarGlyph {
+    static func image(filled: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
+            let s = rect.width / 24
+            NSColor.black.set()
+            let dome = NSBezierPath()
+            dome.move(to: NSPoint(x: 4.5 * s, y: 10 * s))
+            dome.curve(to: NSPoint(x: 19.5 * s, y: 10 * s),
+                       controlPoint1: NSPoint(x: 4.5 * s, y: 3.5 * s), controlPoint2: NSPoint(x: 19.5 * s, y: 3.5 * s))
+            dome.close()
+            dome.fill()
+            NSBezierPath(roundedRect: NSRect(x: 2.5 * s, y: 9.5 * s, width: 19 * s, height: 2.6 * s),
+                         xRadius: 1.3 * s, yRadius: 1.3 * s).fill()
+            let face = NSBezierPath(roundedRect: NSRect(x: 5 * s, y: 12.8 * s, width: 14 * s, height: 8.6 * s),
+                                    xRadius: 3.6 * s, yRadius: 3.6 * s)
+            if filled {
+                face.fill()
+                NSGraphicsContext.current?.compositingOperation = .destinationOut
+            } else {
+                face.lineWidth = 1.8 * s
+                face.stroke()
+            }
+            for x in [9.6, 14.4] {
+                NSBezierPath(ovalIn: NSRect(x: (x - 1.4) * s, y: (16.6 - 1.4) * s, width: 2.8 * s, height: 2.8 * s)).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
+/// The main display, the one marked as main in System Settings › Displays (with the menu bar).
+/// The queue and the pop-ups always go there, whatever display has the focus.
+enum MainDisplay {
+    static var visibleFrame: NSRect? {
+        // NSScreen.screens[0] is the main display; NSScreen.main is just the one with the focus.
+        (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame
     }
 }

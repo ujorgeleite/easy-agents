@@ -2,7 +2,7 @@
 # Run `make` (or `make help`) to list the commands.
 
 APP_NAME    := EasyAgents
-VERSION     := 1.1.0
+VERSION     := 1.2.0
 BUNDLE_ID   := dev.easyagents.EasyAgents
 INSTALL_DIR ?= $(HOME)/Applications
 APP_PATH    := $(INSTALL_DIR)/$(APP_NAME).app
@@ -13,7 +13,7 @@ PYTHON      ?= $(shell test -x /usr/bin/python3 && echo /usr/bin/python3 || comm
 AGENT_PLIST := $(HOME)/Library/LaunchAgents/$(BUNDLE_ID).plist
 
 .DEFAULT_GOAL := help
-.PHONY: help install uninstall update build test app hooks unhooks run stop restart dev status events doctor send autostart no-autostart clean
+.PHONY: help install uninstall update build test app icons hooks unhooks run stop restart dev status events doctor send autostart no-autostart ios-sim ios-device clean
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "; printf "\nEasyAgents $(VERSION)\n\nUsage: make <command>\n\n"} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -46,6 +46,7 @@ app: build ## Package dist/EasyAgents.app (menu bar only, ad-hoc signed)
 	@mkdir -p "$(DIST_APP)/Contents/MacOS" "$(DIST_APP)/Contents/Resources"
 	@cp "$(BINARY)" "$(DIST_APP)/Contents/MacOS/$(APP_NAME)"
 	@cp packaging/Info.plist "$(DIST_APP)/Contents/Info.plist"
+	@cp packaging/AppIcon.icns "$(DIST_APP)/Contents/Resources/AppIcon.icns"
 	@/usr/libexec/PlistBuddy \
 	  -c "Set :CFBundleShortVersionString $(VERSION)" \
 	  -c "Set :CFBundleVersion $(VERSION)" \
@@ -53,6 +54,14 @@ app: build ## Package dist/EasyAgents.app (menu bar only, ad-hoc signed)
 	  "$(DIST_APP)/Contents/Info.plist"
 	@codesign --force --sign - "$(DIST_APP)" >/dev/null 2>&1 || echo "! codesign failed; the app still runs on this Mac"
 	@echo "✓ Packaged $(DIST_APP)"
+
+icons: ## Render the app icons and the docs images from the SwiftUI drawing of Meu querido
+	@mkdir -p .build/tools
+	swiftc -O -parse-as-library Sources/EasyAgents/Mascot.swift scripts/RenderIcons.swift -o .build/tools/render-icons
+	.build/tools/render-icons .
+	iconutil -c icns packaging/AppIcon.iconset -o packaging/AppIcon.icns
+	@rm -rf packaging/AppIcon.iconset
+	@echo "✓ Icons in packaging/AppIcon.icns, ios/…/AppIcon.appiconset and docs/assets"
 
 hooks: ## Install the Claude Code hooks and status line (backs up ~/.claude/settings.json)
 	@$(PYTHON) scripts/install.py
@@ -96,6 +105,25 @@ no-autostart: ## Stop starting EasyAgents at login
 	@rm -f "$(AGENT_PLIST)"
 	@echo "✓ $(APP_NAME) will not start at login."
 
+# ---------- iPhone companion (beta) ----------
+IOS_PROJECT := ios/EasyAgentsPhone.xcodeproj
+IOS_BUNDLE  ?= dev.easyagents.EasyAgentsPhone
+IOS_BUILD   := .build/ios
+# The first iPhone connected and paired with Xcode, unless DEVICE=<udid> is given.
+DEVICE      ?= $(shell xcrun devicectl list devices 2>/dev/null | grep 'available (paired)' | grep -v simulated | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}|[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | head -1)
+
+ios-sim: ## Build the iPhone app for the simulator
+	xcodebuild -project $(IOS_PROJECT) -scheme EasyAgentsPhone -destination 'generic/platform=iOS Simulator' -derivedDataPath $(IOS_BUILD) build | tail -1
+
+ios-device: ## Build and install the iPhone app: make ios-device TEAM=<Apple team id> [DEVICE=<udid>] [IOS_BUNDLE=<id>]
+	@test -n "$(TEAM)" || { echo "Set TEAM to your Apple development team id (Xcode › Settings › Accounts)"; exit 1; }
+	@test -n "$(DEVICE)" || { echo "No iPhone found: connect it, unlock it and turn on Developer Mode"; exit 1; }
+	xcodebuild -project $(IOS_PROJECT) -scheme EasyAgentsPhone -configuration Release \
+	  -destination 'platform=iOS,id=$(DEVICE)' -derivedDataPath $(IOS_BUILD) -allowProvisioningUpdates \
+	  DEVELOPMENT_TEAM=$(TEAM) PRODUCT_BUNDLE_IDENTIFIER=$(IOS_BUNDLE) build | tail -1
+	xcrun devicectl device install app --device $(DEVICE) $(IOS_BUILD)/Build/Products/Release-iphoneos/EasyAgentsPhone.app
+	@echo "✓ Installed. First time: on the iPhone, Settings › General › VPN & Device Management › trust your Apple ID."
+
 clean: ## Remove build output
 	swift package clean
-	rm -rf dist
+	rm -rf dist .build/ios .build/tools

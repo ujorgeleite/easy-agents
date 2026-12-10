@@ -38,7 +38,11 @@ final class QueueStore: ObservableObject {
     @Published private(set) var sendResults: [String: SendResult] = [:]
 
     /// The queue panel is on screen: no pop-up on top of it.
-    var panelIsOpen = false
+    @Published var panelIsOpen = false {
+        didSet { if !panelIsOpen { filter = nil } }
+    }
+    /// The group picked in the summary widget: the panel shows only it. Cleared when the panel closes.
+    @Published var filter: QueueGroup?
     /// Called after "Open" so the queue panel can close itself.
     var onOpenSession: (@MainActor () -> Void)?
 
@@ -62,6 +66,15 @@ final class QueueStore: ObservableObject {
     }
 
     var waitingCount: Int { items.filter { $0.group == .waiting }.count }
+
+    /// How Meu querido looks: alert if someone waits on you, happy right after a session
+    /// finishes, hammering while sessions work, calm otherwise.
+    var mascotMood: Mascot.Mood {
+        if waitingCount > 0 { return .alert }
+        if items.contains(where: { $0.group == .ready && Date().timeIntervalSince($0.since) < 20 }) { return .happy }
+        if items.contains(where: { $0.group == .working }) { return .focus }
+        return .calm
+    }
 
     func items(in group: QueueGroup) -> [QueueItem] {
         items.filter { $0.group == group }

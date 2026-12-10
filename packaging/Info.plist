@@ -8,6 +8,8 @@
 	<string>EasyAgents</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.easyagents.EasyAgents</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleExecutable</key>
 	<string>EasyAgents</string>
 	<key>CFBundlePackageType</key>
@@ -22,6 +24,12 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>EasyAgents lets your paired iPhone follow and answer your Claude Code sessions over the local network.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_easyagents._tcp</string>
+	</array>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>EasyAgents opens Terminal to attach to or resume a Claude Code session.</string>
 </dict>
