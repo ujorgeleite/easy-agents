@@ -16,6 +16,8 @@ See which sessions are waiting on you, which are done and what the others are do
 
 [**Website**](https://ujorgeleite.github.io/easy-agents/) · [Quick start](#quick-start) · [How it works](#how-it-works) · [iPhone](#iphone-companion-beta) · [Privacy](#privacy-and-security) · [Contributing](CONTRIBUTING.md)
 
+Made by [Jorge Leite](https://jorgeleite.dev) · [jorgeleite.dev](https://jorgeleite.dev)
+
 </div>
 
 ---
@@ -245,6 +247,10 @@ Tests/QueueCoreTests/   tests built from real session data
 scripts/                hook, status line, installer, doctor, status, send, icon renderer
 docs/                   the website, images and findings
 ```
+
+## Author
+
+EasyAgents is made by **Jorge Leite**. More projects, writing and contact at **[jorgeleite.dev](https://jorgeleite.dev)**.
 
 ## License
 
