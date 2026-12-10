@@ -7,6 +7,11 @@ public struct UsageWindow: Decodable, Sendable, Equatable {
 
     public var resetDate: Date? { resetsAt.map { Date(timeIntervalSince1970: $0) } }
 
+    public init(usedPercentage: Double, resetsAt: Double?) {
+        self.usedPercentage = usedPercentage
+        self.resetsAt = resetsAt
+    }
+
     enum CodingKeys: String, CodingKey {
         case usedPercentage = "used_percentage"
         case resetsAt = "resets_at"
@@ -20,6 +25,12 @@ public struct UsageSnapshot: Decodable, Sendable, Equatable {
     public var updatedAt: Double?
 
     public var updatedDate: Date? { updatedAt.map { Date(timeIntervalSince1970: $0) } }
+
+    public init(fiveHour: UsageWindow?, sevenDay: UsageWindow?, updatedAt: Double?) {
+        self.fiveHour = fiveHour
+        self.sevenDay = sevenDay
+        self.updatedAt = updatedAt
+    }
 
     enum CodingKeys: String, CodingKey {
         case fiveHour = "five_hour"

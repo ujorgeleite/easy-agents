@@ -61,7 +61,7 @@ struct QueuePanel: View {
             .padding(12)
             .widgetBackground()
 
-            UsageWidget(usage: store.usage, pace: store.pace)
+            UsageWidget(usage: store.usage, pace: store.pace, failure: store.usageFailure)
                 .padding(12)
                 .widgetBackground()
 
@@ -137,6 +137,8 @@ struct SettingsMenu: View {
             }
             Toggle(t("Show usage in the menu bar", "Mostrar o uso na barra de menus"),
                    isOn: $settings.showUsageInMenuBar)
+            Toggle(t("Fetch plan usage from Anthropic", "Buscar o uso do plano na Anthropic"),
+                   isOn: $settings.fetchUsage)
             Toggle(t("Allow or deny permissions from the widget", "Permitir ou negar permissões pelo widget"),
                    isOn: $settings.approveFromWidget)
             Divider()
@@ -158,6 +160,7 @@ struct SettingsMenu: View {
 struct UsageWidget: View {
     let usage: UsageSnapshot?
     let pace: UsagePace?
+    let failure: UsageAPI.Failure?
     @EnvironmentObject var settings: AppSettings
 
     var body: some View {
@@ -192,13 +195,37 @@ struct UsageWidget: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
-                    Text(t("Usage shows up after the next answer in a session (Pro and Max plans).",
-                           "O uso aparece depois da próxima resposta numa sessão (planos Pro e Max)."))
+                    Text(emptyText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+
+    /// Why there are no numbers yet.
+    private var emptyText: String {
+        let t = settings.t
+        if !settings.fetchUsage {
+            return t("Usage shows up after the next answer in a terminal session (Claude Desktop does not run the status line). Turn on \"Fetch plan usage from Anthropic\" in the settings to see it here.",
+                     "O uso aparece depois da próxima resposta numa sessão do terminal (o Claude Desktop não roda a status line). Ligue \"Buscar o uso do plano na Anthropic\" nos ajustes para vê-lo aqui.")
+        }
+        switch failure {
+        case .none:
+            return t("Fetching the plan usage…", "Buscando o uso do plano…")
+        case .noToken?:
+            return t("No Claude Code sign-in found. Plan usage needs Claude Code signed in with a Pro or Max plan.",
+                     "Nenhum login do Claude Code encontrado. O uso do plano precisa do Claude Code logado num plano Pro ou Max.")
+        case .expiredToken?:
+            return t("The Claude Code sign-in expired. It renews the next time a session runs.",
+                     "O login do Claude Code expirou. Ele renova na próxima vez que uma sessão rodar.")
+        case .http(let status)?:
+            return t("Anthropic did not return the usage (HTTP \(status)). Trying again in a few minutes.",
+                     "A Anthropic não devolveu o uso (HTTP \(status)). Tentando de novo em alguns minutos.")
+        case .unavailable?:
+            return t("Could not reach Anthropic for the usage. Trying again in a few minutes.",
+                     "Não deu para buscar o uso na Anthropic. Tentando de novo em alguns minutos.")
         }
     }
 

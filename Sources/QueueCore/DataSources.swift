@@ -93,8 +93,10 @@ public enum ClaudeCLI {
     }
 
     /// Runs `claude <arguments>` and returns its exit status, standard output and standard error.
+    /// `standalone` drops the `CLAUDE*`/`ANTHROPIC*` variables a parent session may have passed
+    /// down, so the command uses its own sign-in, as if started from a terminal.
     public static func run(_ arguments: [String], in directory: String? = nil,
-                           timeout: TimeInterval = 20) -> (status: Int32, out: Data, err: String)? {
+                           timeout: TimeInterval = 20, standalone: Bool = false) -> (status: Int32, out: Data, err: String)? {
         let process = Process()
         if let path = path() {
             process.executableURL = URL(fileURLWithPath: path)
@@ -105,6 +107,9 @@ public enum ClaudeCLI {
             process.arguments = ["-lc", "claude " + arguments.map(shellQuote).joined(separator: " ")]
         }
         var env = ProcessInfo.processInfo.environment
+        if standalone {
+            env = env.filter { key, _ in !key.hasPrefix("CLAUDE") && !key.hasPrefix("ANTHROPIC") }
+        }
         let extra = ["/opt/homebrew/bin", "/usr/local/bin", ("~/.local/bin" as NSString).expandingTildeInPath]
         env["PATH"] = (extra + [env["PATH"] ?? "/usr/bin:/bin"]).joined(separator: ":")
         process.environment = env

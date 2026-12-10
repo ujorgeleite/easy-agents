@@ -13,6 +13,8 @@ final class QueueStore: ObservableObject {
     @Published private(set) var updatedAt: Date?
     @Published private(set) var usage: UsageSnapshot?
     @Published private(set) var pace: UsagePace?
+    /// Why the last request for the plan usage failed, if it did.
+    @Published private(set) var usageFailure: UsageAPI.Failure?
 
     let settings: AppSettings
 
@@ -25,6 +27,8 @@ final class QueueStore: ObservableObject {
     private var seenAlertKeys: Set<String> = []
     private var seenUsageAlerts: Set<String> = []
     private var primed = false
+    private var fetchingUsage = false
+    private var nextUsageFetch = Date.distantPast
 
     /// What you typed in a card and did not send yet, by session. Survives the card moving between groups.
     var drafts: [String: String] = [:]
@@ -39,6 +43,11 @@ final class QueueStore: ObservableObject {
     static let busyAgentsInterval: TimeInterval = 4
     /// Usage levels that pop up a warning, once per window.
     static let usageAlertLevels: [Double] = [80, 95]
+    /// How often to ask Anthropic for the plan usage, and how long to wait after a failure.
+    static let usageFetchInterval: TimeInterval = 180
+    static let usageRetryInterval: TimeInterval = 600
+    /// Usage the status line wrote this recently is fresh enough: no request.
+    static let usageFreshFor: TimeInterval = 120
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -114,6 +123,39 @@ final class QueueStore: ObservableObject {
         updatedAt = Date()
         refreshing = false
         popIfSomethingNew(snapshot.built)
+        fetchUsageIfDue()
+    }
+
+    // MARK: - Plan usage from Anthropic
+
+    /// Claude Desktop does not run the status line, so ask Anthropic for the usage every few
+    /// minutes, unless the status line just wrote it.
+    private func fetchUsageIfDue() {
+        let now = Date()
+        guard settings.fetchUsage, !fetchingUsage, now >= nextUsageFetch else { return }
+        if let updated = usage?.updatedDate, now.timeIntervalSince(updated) < Self.usageFreshFor {
+            nextUsageFetch = updated.addingTimeInterval(Self.usageFreshFor)
+            return
+        }
+        fetchingUsage = true
+        Task.detached(priority: .utility) { [weak self] in
+            let result = await UsageAPI.fetch()
+            if case .success(let snapshot) = result { UsageWriter.save(snapshot, source: "api") }
+            await self?.usageFetched(result)
+        }
+    }
+
+    private func usageFetched(_ result: Result<UsageSnapshot, UsageAPI.Failure>) {
+        fetchingUsage = false
+        switch result {
+        case .success:
+            usageFailure = nil
+            nextUsageFetch = Date().addingTimeInterval(Self.usageFetchInterval)
+            refresh()
+        case .failure(let failure):
+            usageFailure = failure
+            nextUsageFetch = Date().addingTimeInterval(Self.usageRetryInterval)
+        }
     }
 
     func hidePopup() {

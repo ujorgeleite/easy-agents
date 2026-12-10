@@ -9,6 +9,13 @@ final class AppSettings: ObservableObject {
         static let language = "language"
         static let showUsageInMenuBar = "showUsageInMenuBar"
         static let approveFromWidget = "approveFromWidget"
+        static let fetchUsage = "fetchUsageFromAnthropic"
+    }
+
+    /// Ask Anthropic for the plan usage with Claude Code's sign-in. Needed for Claude Desktop,
+    /// which does not run the status line.
+    @Published var fetchUsage: Bool {
+        didSet { UserDefaults.standard.set(fetchUsage, forKey: Keys.fetchUsage) }
     }
 
     @Published var language: Language {
@@ -34,6 +41,7 @@ final class AppSettings: ObservableObject {
         language = defaults.string(forKey: Keys.language).flatMap(Language.init(rawValue:)) ?? .systemDefault
         showUsageInMenuBar = defaults.object(forKey: Keys.showUsageInMenuBar) as? Bool ?? true
         approveFromWidget = defaults.bool(forKey: Keys.approveFromWidget)
+        fetchUsage = defaults.object(forKey: Keys.fetchUsage) as? Bool ?? true
         HookSettings(approveFromWidget: approveFromWidget, approvalWaitSeconds: Self.approvalWaitSeconds).save()
     }
 

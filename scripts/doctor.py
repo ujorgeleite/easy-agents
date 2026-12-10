@@ -144,11 +144,14 @@ def check_data():
     usage = read_json(os.path.join(HOME, "usage.json"))
     if not usage:
         say(None if quiet else False,
-            "no plan usage yet: it comes from the status line after the next answer (Pro and Max plans)")
+            "no plan usage yet: the app asks Anthropic for it every 3 min (Claude Desktop does not run the "
+            "status line). Try: ~/Applications/EasyAgents.app/Contents/MacOS/EasyAgents --fetch-usage")
     else:
         updated = usage.get("updated_at")
         five = (usage.get("five_hour") or {}).get("used_percentage")
-        say(NOW - (updated or 0) < 6 * 3600, "plan usage: 5 h at %s%%, updated %s" % (five, ago(updated)))
+        source = "Anthropic" if usage.get("source") == "api" else "status line"
+        say(NOW - (updated or 0) < 6 * 3600,
+            "plan usage: 5 h at %s%%, updated %s (from %s)" % (five, ago(updated), source))
 
     lines = [s for s in (read_json(p) for p in glob.glob(os.path.join(HOME, "status", "*.json"))) if s]
     by_id = {s.get("session_id"): s for s in states}
