@@ -4,13 +4,15 @@
 APP_NAME    := EasyAgents
 VERSION     := 1.2.0
 BUNDLE_ID   := dev.easyagents.EasyAgents
-INSTALL_DIR ?= $(HOME)/Applications
+# /Applications, like any other app. Falls back to ~/Applications when it is not writable.
+INSTALL_DIR ?= $(shell test -w /Applications && echo /Applications || echo $(HOME)/Applications)
 APP_PATH    := $(INSTALL_DIR)/$(APP_NAME).app
 DIST_APP    := dist/$(APP_NAME).app
 BINARY      := .build/release/$(APP_NAME)
 # The system Python keeps the same path across updates, so the hooks keep working.
 PYTHON      ?= $(shell test -x /usr/bin/python3 && echo /usr/bin/python3 || command -v python3)
 AGENT_PLIST := $(HOME)/Library/LaunchAgents/$(BUNDLE_ID).plist
+LSREGISTER  := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 .DEFAULT_GOAL := help
 .PHONY: help install uninstall update build test app icons hooks unhooks run stop restart dev status events doctor send autostart no-autostart ios-sim ios-device clean
@@ -19,11 +21,20 @@ help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "; printf "\nEasyAgents $(VERSION)\n\nUsage: make <command>\n\n"} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
 
-install: hooks app ## Install the hooks and the app in ~/Applications, then start it
+install: hooks app ## Install the hooks and the app in /Applications, then start it
 	@$(MAKE) --no-print-directory stop
 	@mkdir -p "$(INSTALL_DIR)"
 	@rm -rf "$(APP_PATH)"
 	@cp -R "$(DIST_APP)" "$(APP_PATH)"
+	@# Replacing the app in place keeps the old icon in the cache: register it again.
+	@touch "$(APP_PATH)"
+	@$(LSREGISTER) -f "$(APP_PATH)" >/dev/null 2>&1 || true
+	@# One copy only: remove one left in the other Applications folder by an older install.
+	@for old in "/Applications/$(APP_NAME).app" "$(HOME)/Applications/$(APP_NAME).app"; do \
+	  if [ "$$old" != "$(APP_PATH)" ] && [ -d "$$old" ]; then \
+	    $(LSREGISTER) -u "$$old" >/dev/null 2>&1; rm -rf "$$old" && echo "✓ Removed the old copy in $$old"; fi; done
+	@# Starting at login points at the app's path: follow the move.
+	@if [ -f "$(AGENT_PLIST)" ] && ! grep -q "$(APP_PATH)" "$(AGENT_PLIST)"; then $(MAKE) --no-print-directory autostart; fi
 	@open "$(APP_PATH)"
 	@echo "✓ $(APP_NAME) $(VERSION) installed in $(APP_PATH) and running. Look for the icon in the menu bar."
 
@@ -32,7 +43,7 @@ update: ## Pull the latest code and reinstall
 	@$(MAKE) --no-print-directory install
 
 uninstall: stop no-autostart unhooks ## Remove the app, the hooks, the status line and the login item (keeps ~/.easy-agents)
-	@rm -rf "$(APP_PATH)"
+	@rm -rf "$(APP_PATH)" "/Applications/$(APP_NAME).app" "$(HOME)/Applications/$(APP_NAME).app" 2>/dev/null || true
 	@echo "✓ $(APP_NAME) removed. Collected data is still in ~/.easy-agents (delete it with: rm -rf ~/.easy-agents)"
 
 build: ## Build the release binary

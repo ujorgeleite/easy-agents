@@ -62,7 +62,7 @@ cd easy-agents
 make install
 ```
 
-That installs the Claude Code hooks and status line (backing up `~/.claude/settings.json` first), builds the app into `~/Applications` and starts it. Look for Meu querido's hard hat in the menu bar. To start it at login:
+That installs the Claude Code hooks and status line (backing up `~/.claude/settings.json` first), builds the app into `/Applications` (or `~/Applications` if that is not writable) and starts it. Look for Meu querido's hard hat in the menu bar. To start it at login:
 
 ```bash
 make autostart
@@ -187,7 +187,7 @@ Run `make` alone to list them.
 
 | Variable | Default | Use |
 |---|---|---|
-| `INSTALL_DIR` | `~/Applications` | Where `make install` puts the app |
+| `INSTALL_DIR` | `/Applications` (`~/Applications` if not writable) | Where `make install` puts the app |
 | `EASY_AGENTS_HOME` | `~/.easy-agents` | Where the hooks write and the app reads |
 | `EASY_AGENTS_CLAUDE` | first of `~/.local/bin/claude`, `/opt/homebrew/bin/claude`, … | Path to the `claude` binary |
 
@@ -212,7 +212,7 @@ Run `make` alone to list them.
 |---|---|
 | Something is missing or looks stale | Run `make doctor` first |
 | A session says "No hook data" | It was opened before the hooks were installed; it fills in after its next turn |
-| No numbers on the usage card | The card says why. `~/Applications/EasyAgents.app/Contents/MacOS/EasyAgents --fetch-usage` asks once and prints the answer |
+| No numbers on the usage card | The card says why. `/Applications/EasyAgents.app/Contents/MacOS/EasyAgents --fetch-usage` asks once and prints the answer |
 | No message field on a live session | It has not reported its inbox yet (next hook event), or it waits on a permission, which a message cannot answer |
 | "Not sent: …" under the message field | `make send TO=<id>` shows what the session's socket answers; open an issue with it |
 | *Open* brings Claude Desktop forward but not the session | The `claude://resume` link changed in a Desktop update; open an issue |

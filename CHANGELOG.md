@@ -12,6 +12,7 @@
 
 ### Changed
 
+- `make install` puts the app in `/Applications`, like any other app (`~/Applications` if that is not writable), removes a copy left in the other folder, and refreshes the icon cache so the new icon shows.
 - The queue and the pop-ups follow the main display when it changes (System Settings › Displays, a monitor plugged in or out, the lid closed), also while on screen.
 - Meu querido only animates while you can see him, and stands still with Reduce Motion.
 - The README was rewritten for the open-source release.

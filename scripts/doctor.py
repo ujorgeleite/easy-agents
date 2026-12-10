@@ -22,6 +22,15 @@ NOW = time.time()
 problems = 0
 
 
+
+def app_binary():
+    """The installed app's executable: /Applications first, then ~/Applications."""
+    for folder in ("/Applications", os.path.expanduser("~/Applications")):
+        path = os.path.join(folder, "EasyAgents.app/Contents/MacOS/EasyAgents")
+        if os.path.exists(path):
+            return path
+    return "/Applications/EasyAgents.app/Contents/MacOS/EasyAgents"
+
 def say(ok, text):
     global problems
     if ok is None:
@@ -145,7 +154,7 @@ def check_data():
     if not usage:
         say(None if quiet else False,
             "no plan usage yet: the app asks Anthropic for it every 3 min (Claude Desktop does not run the "
-            "status line). Try: ~/Applications/EasyAgents.app/Contents/MacOS/EasyAgents --fetch-usage")
+            "status line). Try: %s --fetch-usage" % app_binary())
     else:
         updated = usage.get("updated_at")
         five = (usage.get("five_hour") or {}).get("used_percentage")
