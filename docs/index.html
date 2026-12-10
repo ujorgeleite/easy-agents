@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EasyAgents — mission control for your Claude Code sessions</title>
+<meta name="description" content="A macOS menu bar queue for your Claude Code sessions: see what is waiting on you, what is done and what is still running, answer and approve from the widget or your iPhone. Open source, local first.">
+<meta property="og:title" content="EasyAgents — mission control for your Claude Code sessions">
+<meta property="og:description" content="Every Claude Code session in your menu bar, looked after by Meu querido. Open source, local first.">
+<meta property="og:image" content="https://ujorgeleite.github.io/easy-agents/assets/icon.png">
+<meta name="theme-color" content="#1d3a45">
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+:root{--bg:#14262d;--bg2:#1d3a45;--card:#1e2026;--card2:#262a31;--line:rgba(255,255,255,.1);--text:#f5f5f7;--muted:#b7c2c7;--blue:#6f9bf5;--blue2:#a9c3fa;--green:#3fb27f;--green2:#7fe0b0;--orange:#e8a33d;--orange2:#f3bd63;--hat:#f6b938}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:var(--blue2)}a:hover{color:#d6e2fd}
+code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:.92em}
+.wrap{max-width:1160px;margin:0 auto;padding:0 24px}
+.skip{position:absolute;left:-999px}.skip:focus{left:16px;top:16px;background:#fff;color:#000;padding:8px 12px;border-radius:8px;z-index:9}
+header.nav{position:sticky;top:0;z-index:5;background:rgba(20,38,45,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+header.nav .wrap{display:flex;align-items:center;gap:20px;height:64px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;font-weight:800;font-size:18px}
+.brand img{width:32px;height:32px}
+nav.links{display:flex;gap:18px;margin-left:auto;flex-wrap:wrap}
+nav.links a{color:var(--muted);text-decoration:none;font-size:14px;font-weight:500}nav.links a:hover{color:var(--text)}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:12px;font-weight:700;font-size:15px;text-decoration:none;border:0;cursor:pointer;font-family:inherit}
+.btn.primary{background:var(--blue);color:#0d1a33}.btn.primary:hover{background:#86abf7;color:#0d1a33}
+.btn.ghost{background:transparent;color:var(--text);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}.btn.ghost:hover{background:rgba(255,255,255,.06);color:var(--text)}
+.hero{background:radial-gradient(1000px 500px at 75% 20%,#2c5866 0%,transparent 60%),linear-gradient(180deg,var(--bg2),var(--bg));padding:72px 0 80px}
+.hero .wrap{display:flex;gap:48px;align-items:center;flex-wrap:wrap}
+.hero .copy{flex:1 1 460px;min-width:0}
+.eyebrow{display:inline-flex;gap:8px;align-items:center;font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--hat)}
+h1{font-size:clamp(36px,5vw,58px);line-height:1.06;margin:14px 0 18px;font-weight:800;letter-spacing:-1px}
+.lead{font-size:19px;color:#dfe7ea;margin:0 0 28px;max-width:600px}
+.install{display:flex;align-items:center;gap:10px;background:#0f1c21;border:1px solid var(--line);border-radius:14px;padding:6px 6px 6px 16px;max-width:600px}
+.install code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;color:#e3e9eb;font-size:14px}
+.install button{flex:none;min-height:40px;padding:0 14px;border-radius:10px;border:0;background:rgba(255,255,255,.1);color:var(--text);font:600 13px Inter,sans-serif;cursor:pointer}
+.install button:hover{background:rgba(255,255,255,.18)}
+.ctas{display:flex;gap:12px;margin-top:18px;flex-wrap:wrap}
+.small{font-size:13px;color:var(--muted)}
+.stage{flex:1 1 440px;display:flex;align-items:flex-end;gap:0;justify-content:center;min-width:0}
+.stage .mq{width:190px;flex:none;margin-right:-20px;position:relative;z-index:1}
+.panel{width:360px;max-width:100%;display:flex;flex-direction:column;gap:10px}
+.widget{background:rgba(30,32,38,.9);border:1px solid var(--line);border-radius:20px;padding:12px;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.whead{display:flex;align-items:center;gap:9px}
+.whead img{width:36px;height:36px}
+.whead b{font-size:14px;display:block}.whead span{font-size:11.5px;color:var(--muted)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);margin-right:5px;animation:pulse 1.6s infinite}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+.tile{padding:6px 9px;border-radius:10px}.tile b{font-size:20px;display:block;line-height:1.2}.tile span{font-size:10.5px;color:var(--muted)}
+.t-o{background:rgba(232,163,61,.16);border:1px solid rgba(232,163,61,.45)}.t-o b{color:var(--orange2)}
+.t-b{background:rgba(111,155,245,.14);border:1px solid rgba(111,155,245,.35)}.t-b b{color:var(--blue2)}
+.t-g{background:rgba(63,178,127,.14);border:1px solid rgba(63,178,127,.35)}.t-g b{color:var(--green2)}
+.card{font-size:12px}.meta{display:flex;gap:6px;color:var(--muted);font-size:11.5px}.meta i{font-style:normal;margin-left:auto}
+.card h4{margin:4px 0 6px;font-size:14px}
+.q{background:rgba(232,163,61,.15);border-radius:10px;padding:8px 10px;color:#f6e2bd;font-size:12.5px;line-height:1.45}
+.acts{display:flex;gap:6px;margin-top:8px}.acts span{padding:4px 10px;border-radius:8px;font-weight:700;font-size:12px}
+.allow{background:var(--green);color:#0d2318}.deny{box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+.trail{display:flex;align-items:center;height:14px;margin:4px 0 6px}
+.trail .d{width:8px;height:8px;border-radius:50%;flex:none}.trail .l{flex:1;height:2px}
+.d.done{background:var(--green)}.l.done{background:var(--green)}.l.todo{background:rgba(255,255,255,.16)}
+.d.cur{width:12px;height:12px;border:2.5px solid var(--blue);animation:pulse 1.4s infinite}.d.todo{border:1.5px solid #8a9099}
+.step{font-size:12px}.step b{color:var(--blue2)}
+section{padding:84px 0}
+section.alt{background:#182f37}
+h2{font-size:clamp(28px,3.4vw,40px);line-height:1.15;margin:0 0 12px;font-weight:800;letter-spacing:-.5px}
+.sub{color:var(--muted);font-size:17px;max-width:700px;margin:0 0 36px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.feat{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}
+.feat svg{width:28px;height:28px;color:var(--hat)}
+.feat h3{margin:12px 0 6px;font-size:17px}.feat p{margin:0;color:#ccd5d9;font-size:14.5px}
+.split{display:flex;gap:48px;align-items:center;flex-wrap:wrap}
+.split>*{flex:1 1 420px;min-width:0}
+.moods{width:100%;max-width:640px;background:rgba(255,255,255,.04);border-radius:22px;padding:10px}
+ul.ticks{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}
+ul.ticks li{display:flex;gap:12px;font-size:15.5px;color:#dfe7ea}
+ul.ticks li:before{content:"";flex:none;width:10px;height:10px;margin-top:8px;border-radius:50%;background:var(--hat)}
+.phone{width:300px;max-width:100%;margin:0 auto;background:#0e1013;border-radius:42px;padding:46px 14px 22px;border:8px solid #2a2d33;box-shadow:0 30px 70px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:10px}
+.phone .top{display:flex;align-items:center;gap:8px}.phone .top img{width:38px;height:38px}
+.phone .top b{font-size:15px;display:block}.phone .top span{font-size:11px;color:var(--muted)}
+.phone .card2{background:#1b1e24;border-radius:14px;padding:10px;border:1px solid rgba(111,155,245,.35)}
+.phone .card2.o{border-color:rgba(232,163,61,.5)}
+.faceid{margin-top:6px;background:var(--green);color:#0d2318;border-radius:10px;text-align:center;font-weight:800;font-size:12.5px;padding:7px}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;counter-reset:s}
+.steps div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;font-size:14px;color:#ccd5d9}
+.steps div:before{counter-increment:s;content:counter(s);display:inline-flex;width:28px;height:28px;border-radius:50%;background:var(--blue);color:#0d1a33;font-weight:800;align-items:center;justify-content:center;margin-bottom:10px}
+.steps b{display:block;color:var(--text);margin-bottom:4px;font-size:15px}
+.priv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.priv div{border-left:4px solid var(--green);background:var(--card);border-radius:0 16px 16px 0;padding:16px 18px;font-size:15px;color:#dfe7ea}
+.priv b{color:var(--text)}
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:10px}
+summary{cursor:pointer;font-weight:700;font-size:16px}
+details p{color:#ccd5d9;margin:10px 0 0}
+pre.code{background:#0f1c21;border:1px solid var(--line);border-radius:14px;padding:16px;overflow-x:auto;color:#e3e9eb;font-size:14px;margin:16px 0 0}
+footer{padding:40px 0 56px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+footer .wrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+footer img{width:44px;height:44px}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (max-width:900px){.grid,.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.priv{grid-template-columns:1fr}.stage .mq{width:130px}}
+@media (max-width:560px){.grid,.steps{grid-template-columns:1fr}nav.links{display:none}.stage{flex-direction:column;align-items:center}.stage .mq{margin:0 0 -10px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+<div class="wrap">
+<a class="brand" href="#top"><img src="assets/icon.png" alt="">EasyAgents</a>
+<nav class="links" aria-label="Sections">
+<a href="#features">Features</a><a href="#meu-querido">Meu querido</a><a href="#iphone">iPhone</a><a href="#how">How it works</a><a href="#faq">FAQ</a>
+</nav>
+<a class="btn ghost" href="https://github.com/ujorgeleite/easy-agents">
+<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+GitHub</a>
+</div>
+</header>
+
+<main id="main">
+<div class="hero" id="top">
+<div class="wrap">
+<div class="copy">
+<span class="eyebrow">Open source · macOS menu bar</span>
+<h1>Mission control for your Claude Code sessions</h1>
+<p class="lead">See which sessions are waiting on you, which are done and what the others are doing right now, across every repository, terminal and Claude Desktop. Answer, approve and keep an eye on your plan limits, even from your iPhone.</p>
+<div class="install">
+<code id="cmd">git clone https://github.com/ujorgeleite/easy-agents.git &amp;&amp; cd easy-agents &amp;&amp; make install</code>
+<button type="button" id="copy" aria-label="Copy the install command">Copy</button>
+</div>
+<div class="ctas">
+<a class="btn primary" href="https://github.com/ujorgeleite/easy-agents#quick-start">Get started</a>
+<a class="btn ghost" href="https://github.com/ujorgeleite/easy-agents">Star on GitHub</a>
+</div>
+<p class="small" style="margin-top:14px">macOS 14+ · Claude Code 2.1.257+ · MIT license · English and Português</p>
+</div>
+<div class="stage" aria-label="The EasyAgents panel with Meu querido">
+<img class="mq" src="assets/meu-querido.svg" alt="Meu querido, a kind robot in a hard hat holding a hammer and a roll of tape">
+<div class="panel">
+<div class="widget">
+<div class="whead"><img src="assets/meu-querido-alert.png" alt=""><div><b>Agent queue</b><span><i class="dot"></i>live · updated 15:12</span></div></div>
+<div class="tiles"><div class="tile t-o"><b>1</b><span>Waiting on you</span></div><div class="tile t-b"><b>2</b><span>Working</span></div><div class="tile t-g"><b>1</b><span>Ready</span></div></div>
+</div>
+<div class="widget card">
+<div class="meta"><b>CLI</b>· monorepo<i style="color:var(--orange2)">1 min ago</i></div>
+<h4>Ranking migration</h4>
+<div class="q"><b>Permission:</b> Bash · <span class="mono">npm run migrate</span></div>
+<div class="acts"><span class="allow">Allow</span><span class="deny">Deny</span></div>
+</div>
+<div class="widget card">
+<div class="meta"><b>Desktop</b>· futevolei<i style="color:var(--blue2)">12 min</i></div>
+<h4>Career mode schema</h4>
+<div class="trail"><span class="d done"></span><span class="l done"></span><span class="d done"></span><span class="l done"></span><span class="d done"></span><span class="l todo"></span><span class="d cur"></span><span class="l todo"></span><span class="d todo"></span><span class="l todo"></span><span class="d todo"></span></div>
+<div class="step"><b>Step 4 of 6</b> · Writing the season tests</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+<section id="features">
+<div class="wrap">
+<h2>Stop opening chats just to check on them</h2>
+<p class="sub">EasyAgents puts every session in one place and taps you on the shoulder as soon as something needs you.</p>
+<div class="grid">
+<div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 14h8"/></svg><h3>One queue for everything</h3><p>Terminal, Claude Desktop and background sessions, grouped into waiting on you, working, ready and open. Click a count to filter.</p></div>
+<div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h3M14 12h3"/></svg><h3>Live cards</h3><p>What Claude is doing now, a step trail through its task list, the last sentence it wrote, time, actions and files.</p></div>
+<div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><h3>Answer without switching</h3><p>Reply to a question, send the next prompt, or leave a note for a working session. Allow or deny permissions from the card.</p></div>
+<div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 12l5-5"/><path d="M16 3h5v5"/></svg><h3>Plan usage that looks ahead</h3><p>5-hour and weekly limits, when they reset, and where your pace leads. Alerts at 80% and 95%, in Claude Desktop too.</p></div>
+<div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="3"/><path d="M11 18h2"/></svg><h3>Your iPhone as a control panel</h3><p>Pair with a QR code. Follow the queue, read the steps, reply and approve with Face ID. Local network only.</p></div>
+<div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><h3>Local first</h3><p>No account, no telemetry. The only request is the optional plan usage check. Everything else stays on your Mac.</p></div>
+</div>
+</div>
+</section>
+
+<section class="alt" id="meu-querido">
+<div class="wrap split">
+<div>
+<span class="eyebrow">Meet the mascot</span>
+<h2 style="margin-top:10px">Say hi to Meu querido</h2>
+<p class="sub" style="margin-bottom:24px">A kind little robot in a hard hat, with a hammer in one hand and a roll of tape in the other: ready for any challenge. His name means "my dear" in Portuguese.</p>
+<ul class="ticks">
+<li>Calm and blinking when nothing needs you.</li>
+<li>Hammer up, with an orange "!", when a session is waiting on you.</li>
+<li>Hammering away while your sessions work.</li>
+<li>Happy, with sparkles, when one finishes.</li>
+</ul>
+<p class="small" style="margin-top:20px">He lives at the top of the panel and in the pop-ups, his head is the app icon, and his hard hat is in your menu bar.</p>
+</div>
+<div style="display:flex;justify-content:center"><img class="moods" src="assets/moods.svg" alt="Meu querido calm, alert, hammering and happy"></div>
+</div>
+</section>
+
+<section id="iphone">
+<div class="wrap split">
+<div class="phone" aria-label="The EasyAgents iPhone app">
+<div class="top"><img src="assets/meu-querido-focus.png" alt=""><div><b>Queue</b><span><i class="dot"></i>MacBook · live</span></div></div>
+<div class="tiles" style="margin:0"><div class="tile t-o"><b>1</b><span>Waiting</span></div><div class="tile t-b"><b>2</b><span>Working</span></div><div class="tile t-g"><b>1</b><span>Ready</span></div></div>
+<div class="card2 o card"><div class="meta"><b>CLI</b>· monorepo</div><h4>Ranking migration</h4><div class="q" style="font-size:11.5px">Wants to run: <span class="mono">npm run migrate</span></div><div class="faceid">Allow with Face ID</div></div>
+<div class="card2 card"><div class="meta"><b>Desktop</b>· futevolei</div><h4>Career mode schema</h4><div class="trail"><span class="d done"></span><span class="l done"></span><span class="d done"></span><span class="l done"></span><span class="d done"></span><span class="l todo"></span><span class="d cur"></span><span class="l todo"></span><span class="d todo"></span></div><div class="step"><b>Step 4 of 5</b></div></div>
+</div>
+<div>
+<span class="eyebrow">Beta</span>
+<h2 style="margin-top:10px">Your agents, in your pocket</h2>
+<p class="sub" style="margin-bottom:24px">Go make coffee. Your iPhone shows the queue, the steps and Claude's last words, and lets you reply or approve right there.</p>
+<ul class="ticks">
+<li>Pair in seconds: scan the QR code shown by the Mac.</li>
+<li>The Mac stays the hub. The iPhone never talks to Claude directly.</li>
+<li>Local network only. Every request is signed with the pairing key, which never travels again.</li>
+<li>Approvals ask for Face ID.</li>
+</ul>
+<pre class="code">make ios-device TEAM=&lt;your Apple team id&gt;</pre>
+</div>
+</div>
+</section>
+
+<section class="alt" id="how">
+<div class="wrap">
+<h2>How it works</h2>
+<p class="sub">No server, no account. Just Claude Code's own extension points, read on your Mac.</p>
+<div class="steps">
+<div><b>Hooks</b>Every session reports its state, current tool and tasks to <code>~/.easy-agents</code>.</div>
+<div><b>Status line</b>Plan limits and context used, after each answer. Your own status line keeps working.</div>
+<div><b>claude agents</b>The live list of sessions and open permission prompts.</div>
+<div><b>The app</b>Merges it all, classifies each session and refreshes every 2 seconds.</div>
+<div><b>Back to the session</b>Your replies go through Claude Code's local inbox socket.</div>
+</div>
+</div>
+</section>
+
+<section id="privacy">
+<div class="wrap">
+<h2>Private by design</h2>
+<p class="sub">Your sessions, prompts and code stay on your Mac.</p>
+<div class="priv">
+<div><b>No telemetry, no account.</b> The only network request is the optional plan usage check to Anthropic, and you can turn it off.</div>
+<div><b>Credentials stay put.</b> Claude Code's token is read only for that check, never logged, stored or shown.</div>
+<div><b>iPhone bridge off by default.</b> Local network only, every request signed with a 256-bit key that never leaves your devices after pairing.</div>
+<div><b>Easy to remove.</b> <code>make uninstall</code> restores your Claude Code settings, including your own status line.</div>
+</div>
+</div>
+</section>
+
+<section class="alt" id="faq">
+<div class="wrap">
+<h2>Questions</h2>
+<details><summary>Does it work with Claude Desktop?</summary><p>Yes. Sessions in Claude Desktop's Code tab run the same hooks, so they show up next to your terminal sessions, with their task lists and plan usage.</p></details>
+<details><summary>Do I need an API key?</summary><p>No. EasyAgents reads what Claude Code already reports on your Mac. Plan usage uses the sign-in Claude Code already has, and only if you leave that option on.</p></details>
+<details><summary>Is the iPhone app on the App Store?</summary><p>Not yet. It is in beta: you install it on your own iPhone with Xcode and a free Apple ID using <code>make ios-device</code>.</p></details>
+<details><summary>Can a message from the widget approve a permission?</summary><p>No. Messages go through Claude Code's cross-session inbox, which cannot approve permissions or run slash commands. Approvals have their own, opt-in path.</p></details>
+<details><summary>Is it affiliated with Anthropic?</summary><p>No. EasyAgents is an independent open-source project. Claude and Claude Code are trademarks of Anthropic.</p></details>
+</div>
+</section>
+</main>
+
+<footer>
+<div class="wrap">
+<img src="assets/icon.png" alt="">
+<span>EasyAgents · MIT license · Made with care, and a hard hat.</span>
+<span style="margin-left:auto"><a href="https://github.com/ujorgeleite/easy-agents">GitHub</a> · <a href="https://github.com/ujorgeleite/easy-agents/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/ujorgeleite/easy-agents/blob/main/CONTRIBUTING.md">Contribute</a></span>
+</div>
+</footer>
+<script>
+document.getElementById('copy').addEventListener('click', function () {
+  var text = document.getElementById('cmd').textContent;
+  var button = this;
+  navigator.clipboard.writeText(text).then(function () {
+    button.textContent = 'Copied ✓';
+    setTimeout(function () { button.textContent = 'Copy'; }, 1800);
+  });
+});
+</script>
+</body>
+</html>

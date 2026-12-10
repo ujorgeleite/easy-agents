@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.2.0] - 2026-12-10
+
+### Added
+
+- **Meu querido**, the EasyAgents mascot: a kind little robot in a hard hat, with a hammer and a roll of tape. He sits at the top of the panel and in the pop-up, and shows the state of the queue: calm and blinking, hammer up when someone waits on you, hammering while sessions work, happy when one finishes. His head is the new app icon, and his hard hat the menu bar icon.
+- **iPhone companion (beta).** Pair with a QR code (gear menu › Pair iPhone…) and follow the queue from the iPhone: count tiles that filter, the step trail, each session's steps and last words, replies, and permission approvals with Face ID. Local network only: every request is signed with the pairing key (HMAC-SHA256, one-time nonces), so the key never travels after pairing and requests can't be replayed. The iPhone finds the Mac again over Bonjour when its address changes. `make ios-device TEAM=<id>` installs it.
+- The first widget shows how many sessions are waiting, working and ready, and each count is a filter: click to see only that group.
+- `make icons` renders the app icons and the docs images from the SwiftUI drawing of the mascot.
+- MIT license, contributing guide, security policy and a website on GitHub Pages.
+
+### Changed
+
+- The queue and the pop-ups follow the main display when it changes (System Settings › Displays, a monitor plugged in or out, the lid closed), also while on screen.
+- Meu querido only animates while you can see him, and stands still with Reduce Motion.
+- The README was rewritten for the open-source release.
+- Local HTTP parsing moved to `QueueCore`, with tests.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added
