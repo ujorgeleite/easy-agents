@@ -195,14 +195,53 @@ public struct Activity: Sendable, Equatable {
     public let endedAt: Date?
 }
 
+/// One step of Claude's task list.
+public struct TaskStep: Sendable, Equatable {
+    public enum State: Sendable, Equatable { case done, current, pending }
+
+    public let title: String
+    /// The "-ing" form Claude gave for while it runs, else the title.
+    public let activeTitle: String
+    public let state: State
+
+    public init(title: String, activeTitle: String? = nil, state: State) {
+        self.title = title
+        self.activeTitle = activeTitle ?? title
+        self.state = state
+    }
+}
+
 /// Progress through Claude's own task list.
 public struct TaskProgress: Sendable, Equatable {
     public let done: Int
     public let total: Int
     /// The task in progress, in its "-ing" form when Claude gave one.
     public let current: String?
+    /// Every step, in Claude's order.
+    public let steps: [TaskStep]
+
+    public init(done: Int, total: Int, current: String?, steps: [TaskStep] = []) {
+        self.done = done
+        self.total = total
+        self.current = current
+        self.steps = steps
+    }
 
     public var fraction: Double { total > 0 ? Double(done) / Double(total) : 0 }
+
+    /// 1-based position of the step in progress, else of the next one to do.
+    public var position: Int {
+        if let index = steps.firstIndex(where: { $0.state == .current }) { return index + 1 }
+        return min(done + 1, total)
+    }
+
+    /// The first step still to do after the one in progress.
+    public var next: TaskStep? {
+        let start = steps.firstIndex(where: { $0.state == .current }).map { $0 + 1 } ?? 0
+        return steps[start...].first { $0.state == .pending }
+    }
+
+    public var finished: Bool { total > 0 && done == total }
 }
 
 /// A permission prompt the widget can answer.

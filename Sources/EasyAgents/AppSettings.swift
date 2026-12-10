@@ -10,6 +10,12 @@ final class AppSettings: ObservableObject {
         static let showUsageInMenuBar = "showUsageInMenuBar"
         static let approveFromWidget = "approveFromWidget"
         static let fetchUsage = "fetchUsageFromAnthropic"
+        static let taskStyle = "taskStyle"
+    }
+
+    /// How a working card shows Claude's task list.
+    @Published var taskStyle: TaskStyle {
+        didSet { UserDefaults.standard.set(taskStyle.rawValue, forKey: Keys.taskStyle) }
     }
 
     /// Ask Anthropic for the plan usage with Claude Code's sign-in. Needed for Claude Desktop,
@@ -42,8 +48,32 @@ final class AppSettings: ObservableObject {
         showUsageInMenuBar = defaults.object(forKey: Keys.showUsageInMenuBar) as? Bool ?? true
         approveFromWidget = defaults.bool(forKey: Keys.approveFromWidget)
         fetchUsage = defaults.object(forKey: Keys.fetchUsage) as? Bool ?? true
+        taskStyle = defaults.string(forKey: Keys.taskStyle).flatMap(TaskStyle.init(rawValue:)) ?? .trail
         HookSettings(approveFromWidget: approveFromWidget, approvalWaitSeconds: Self.approvalWaitSeconds).save()
     }
 
     var t: L10n { L10n(lang: language) }
+}
+
+/// How a working card shows Claude's task list.
+enum TaskStyle: String, CaseIterable, Identifiable {
+    /// One dot per step, then the current step and the next one.
+    case trail
+    /// The current step and the next two, with the finished ones folded into one line.
+    case checklist
+    /// A small ring with the count, beside the current step and the next one.
+    case nowNext
+    /// A thin progress bar and the count (the original look).
+    case bar
+
+    var id: String { rawValue }
+
+    func name(_ t: L10n) -> String {
+        switch self {
+        case .trail: return t("Step trail", "Trilho de etapas")
+        case .checklist: return t("Checklist", "Checklist")
+        case .nowNext: return t("Now and next", "Agora e depois")
+        case .bar: return t("Progress bar", "Barra de progresso")
+        }
+    }
 }

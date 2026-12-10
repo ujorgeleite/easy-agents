@@ -144,6 +144,7 @@ The gear menu in the panel:
 | Setting | Default |
 |---|---|
 | Language: English or Português (Brasil) | your system language |
+| Steps in cards: step trail, checklist, now and next, or progress bar | step trail |
 | Show usage in the menu bar | on |
 | Fetch plan usage from Anthropic | on |
 | Allow or deny permissions from the widget | off |

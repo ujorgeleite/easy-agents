@@ -140,6 +140,103 @@ def find_task(tasks, task_id=None, subject=None):
     return None
 
 
+PLAN_STATUSES = ("pending", "in_progress", "completed")
+
+
+def is_plan_tool(tool_name):
+    """Claude Desktop's task list: the `update_plan` tool of its `ccd_turn` server."""
+    name = str(tool_name or "")
+    return name.endswith("__update_plan") and "ccd_turn" in name
+
+
+def update_tasks_from_plan(state, tool_input):
+    """Claude Desktop keeps the session's task list with one tool and three kinds of call:
+    {"items": [{"content", "status"}, ...]} sends the whole list; {"advance": true} completes
+    the step in progress and starts the next; {"done": [2], "start": 4} marks steps by number."""
+    items = tool_input.get("items")
+    if isinstance(items, list):
+        state["tasks"] = [
+            {"id": "p%d" % (i + 1), "subject": cut(item.get("content"), 160),
+             "status": item.get("status") if item.get("status") in PLAN_STATUSES else "pending"}
+            for i, item in enumerate(items[:MAX_TASKS]) if isinstance(item, dict) and item.get("content")
+        ]
+        return True
+    tasks = state.get("tasks") or []
+    if not tasks:
+        # The list was sent before this hook knew the tool (or before the hook was
+        # installed): rebuild it from the plan calls in the transcript.
+        return replay_plan(state, tool_input)
+    changed = False
+    if tool_input.get("advance"):
+        current = next((i for i, t in enumerate(tasks) if t.get("status") == "in_progress"), None)
+        if current is not None:
+            tasks[current]["status"] = "completed"
+        start = (current + 1) if current is not None else 0
+        upcoming = next((i for i in range(start, len(tasks)) if tasks[i].get("status") == "pending"), None)
+        if upcoming is not None:
+            tasks[upcoming]["status"] = "in_progress"
+        changed = True
+    for number in tool_input.get("done") or []:
+        if isinstance(number, int) and 1 <= number <= len(tasks):
+            tasks[number - 1]["status"] = "completed"
+            changed = True
+    start = tool_input.get("start")
+    if isinstance(start, int) and 1 <= start <= len(tasks):
+        for task in tasks:
+            if task.get("status") == "in_progress":
+                task["status"] = "pending"
+        tasks[start - 1]["status"] = "in_progress"
+        changed = True
+    return changed
+
+
+TRANSCRIPT_TAIL = 2 * 1024 * 1024
+PLAN_SCAN_TAIL = 8 * 1024 * 1024
+
+
+def plan_calls(path, max_bytes=TRANSCRIPT_TAIL):
+    """The inputs of the plan tool calls in the end of a transcript, oldest first."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - max_bytes))
+            lines = fh.read().decode("utf-8", errors="replace").splitlines()
+    except (OSError, TypeError):
+        return []
+    calls = []
+    seen = set()  # a transcript can hold the same tool call twice
+    for line in lines:
+        if "update_plan" not in line:
+            continue
+        try:
+            content = (json.loads(line).get("message") or {}).get("content")
+        except ValueError:
+            continue
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use" \
+                    and is_plan_tool(block.get("name")) and isinstance(block.get("input"), dict):
+                if block.get("id") in seen:
+                    continue
+                seen.add(block.get("id"))
+                calls.append(block["input"])
+    return calls
+
+
+def replay_plan(state, tool_input, max_bytes=TRANSCRIPT_TAIL):
+    calls = plan_calls(state.get("transcript_path"), max_bytes)
+    start = max((i for i, c in enumerate(calls) if isinstance(c.get("items"), list)), default=None)
+    if start is None:
+        return False
+    for call in calls[start:]:
+        if call.get("items") is not None or state.get("tasks"):
+            update_tasks_from_plan(state, call)
+    # The call being handled is usually in the transcript already; apply it only if not.
+    if tool_input is not None and calls[-1] != tool_input:
+        update_tasks_from_plan(state, tool_input)
+    return bool(state.get("tasks"))
+
+
 def update_tasks_from_tool(state, tool_name, tool_input, tool_response):
     if not isinstance(tool_input, dict):
         return False
@@ -163,6 +260,8 @@ def update_tasks_from_tool(state, tool_name, tool_input, tool_response):
             task["active_form"] = cut(tool_input.get("activeForm"), 160)
         del tasks[:-MAX_TASKS]
         return True
+    if is_plan_tool(tool_name):
+        return update_tasks_from_plan(state, tool_input)
     if tool_name == "TaskUpdate":
         task = find_task(tasks, task_id=tool_input.get("taskId"))
         if task is None:
@@ -239,6 +338,11 @@ def apply(state, ev, data, ts, request_id):
             activity["running"] = False
             activity["ended_at"] = ts
         update_tasks_from_tool(state, data.get("tool_name"), data.get("tool_input"), data.get("tool_response"))
+        if not state.get("tasks") and not state.get("plan_scanned"):
+            # Once per session: a list sent before this hook knew the plan tool shows up now,
+            # not only at the next plan call.
+            state["plan_scanned"] = True
+            replay_plan(state, None, max_bytes=PLAN_SCAN_TAIL)
         if not older and state.get("state") != "working":
             set_state("working", waiting_for=None, waiting_detail=None)
         state["permission"] = None

@@ -102,7 +102,17 @@ final class ClassifierTests: XCTestCase {
         XCTAssertEqual(item.group, .working)
         XCTAssertEqual(item.activity?.tool, "Bash")
         XCTAssertEqual(item.activity?.running, true)
-        XCTAssertEqual(item.tasks, TaskProgress(done: 1, total: 3, current: "Ajustando a curva"))
+        let tasks = try XCTUnwrap(item.tasks)
+        XCTAssertEqual(tasks.done, 1)
+        XCTAssertEqual(tasks.total, 3)
+        XCTAssertEqual(tasks.current, "Ajustando a curva")
+        XCTAssertEqual(tasks.steps, [
+            TaskStep(title: "Ler", state: .done),
+            TaskStep(title: "Ajustar", activeTitle: "Ajustando a curva", state: .current),
+            TaskStep(title: "Testar", state: .pending),
+        ])
+        XCTAssertEqual(tasks.position, 2)
+        XCTAssertEqual(tasks.next?.title, "Testar")
         XCTAssertEqual(item.toolCount, 23)
         XCTAssertEqual(item.filesChanged, 3)
         XCTAssertEqual(item.subagents, 1)
@@ -186,6 +196,20 @@ final class UsageTests: XCTestCase {
         let message = object?["message"] as? [String: String]
         XCTAssertEqual(message?["role"], "user")
         XCTAssertEqual(message?["content"], "divisões, com\nplayoffs")
+    }
+
+    func testTaskPositionWithoutAStepInProgress() {
+        let steps = [TaskStep(title: "A", state: .done), TaskStep(title: "B", state: .pending),
+                     TaskStep(title: "C", state: .pending)]
+        let progress = TaskProgress(done: 1, total: 3, current: nil, steps: steps)
+        XCTAssertEqual(progress.position, 2)
+        XCTAssertEqual(progress.next?.title, "B")
+        XCTAssertFalse(progress.finished)
+        let all = TaskProgress(done: 2, total: 2, current: nil,
+                               steps: [TaskStep(title: "A", state: .done), TaskStep(title: "B", state: .done)])
+        XCTAssertEqual(all.position, 2)
+        XCTAssertNil(all.next)
+        XCTAssertTrue(all.finished)
     }
 
     func testRefusalDetection() {

@@ -137,6 +137,11 @@ struct SettingsMenu: View {
             }
             Toggle(t("Show usage in the menu bar", "Mostrar o uso na barra de menus"),
                    isOn: $settings.showUsageInMenuBar)
+            Picker(t("Steps in cards", "Etapas nos cards"), selection: $settings.taskStyle) {
+                ForEach(TaskStyle.allCases) { style in
+                    Text(style.name(t)).tag(style)
+                }
+            }
             Toggle(t("Fetch plan usage from Anthropic", "Buscar o uso do plano na Anthropic"),
                    isOn: $settings.fetchUsage)
             Toggle(t("Allow or deny permissions from the widget", "Permitir ou negar permissões pelo widget"),
@@ -533,7 +538,7 @@ struct LiveDetails: View {
             if item.group == .working {
                 activityLine
                 if let tasks = item.tasks {
-                    taskLine(tasks)
+                    TaskStepsView(tasks: tasks, style: settings.taskStyle, now: now)
                 }
                 if let line = item.liveLine {
                     Text("“\(line)”")
@@ -585,20 +590,6 @@ struct LiveDetails: View {
             ProgressView()
                 .progressViewStyle(.linear)
                 .controlSize(.mini)
-        }
-    }
-
-    private func taskLine(_ tasks: TaskProgress) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ProgressView(value: tasks.fraction)
-                .progressViewStyle(.linear)
-                .controlSize(.mini)
-                .tint(.blue)
-            Text(t("\(tasks.done) of \(tasks.total) tasks", "\(tasks.done) de \(tasks.total) tarefas")
-                 + (tasks.current.map { " · \($0)" } ?? ""))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
         }
     }
 
@@ -684,9 +675,10 @@ struct MessageField: View {
 
     @EnvironmentObject var settings: AppSettings
     @State private var text = ""
-    @State private var sending = false
-    @State private var feedback: (text: String, isError: Bool)?
     @FocusState private var focused: Bool
+
+    private var result: SendResult? { store.sendResults[item.id] }
+    private var sending: Bool { result?.sending == true }
 
     private var t: L10n { settings.t }
 
@@ -723,35 +715,30 @@ struct MessageField: View {
             .padding(.vertical, 5)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
 
-            if let feedback = feedback {
-                Text(feedback.text)
+            if let outcome = result?.outcome {
+                Text(t.sendOutcome(outcome))
                     .font(.caption2)
-                    .foregroundStyle(feedback.isError ? Color.orange : Color.secondary)
+                    .foregroundStyle(result?.failed == true ? Color.orange : Color.secondary)
                     .lineLimit(2)
             }
         }
         .onAppear { text = store.drafts[item.id] ?? "" }
         .onChange(of: text) { _, newValue in store.drafts[item.id] = newValue.isEmpty ? nil : newValue }
         .onChange(of: focused) { _, isFocused in onEditing?(isFocused) }
+        .onChange(of: result) { _, newResult in
+            // Not sent: put the text back, unless you already typed something new.
+            if newResult?.failed == true, text.isEmpty, let message = newResult?.message {
+                text = message
+            }
+        }
     }
 
+    /// Clears the field right away; the store sends and keeps the result for the card.
     private func send() {
         guard canSend else { return }
         let message = text
-        sending = true
-        feedback = nil
-        Task { @MainActor in
-            let outcome = await store.send(message, to: item)
-            sending = false
-            if case .failed = outcome {
-                feedback = (t.sendOutcome(outcome), true)
-            } else {
-                text = ""
-                feedback = (t.sendOutcome(outcome), false)
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                if feedback?.isError == false { feedback = nil }
-            }
-        }
+        text = ""
+        Task { @MainActor in _ = await store.send(message, to: item) }
     }
 }
 

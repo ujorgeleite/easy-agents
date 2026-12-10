@@ -157,7 +157,18 @@ public enum Classifier {
         guard let tasks = tasks, !tasks.isEmpty else { return nil }
         let done = tasks.filter { $0.status == "completed" }.count
         let current = tasks.first { $0.status == "in_progress" }
-        return TaskProgress(done: done, total: tasks.count, current: current?.activeForm ?? current?.subject)
+        let steps = tasks.map { task -> TaskStep in
+            let state: TaskStep.State
+            switch task.status {
+            case "completed": state = .done
+            case "in_progress": state = .current
+            default: state = .pending
+            }
+            let title = task.subject ?? task.activeForm ?? "—"
+            return TaskStep(title: title, activeTitle: task.activeForm, state: state)
+        }
+        return TaskProgress(done: done, total: tasks.count, current: current?.activeForm ?? current?.subject,
+                            steps: steps)
     }
 
     static func activity(_ hook: HookActivity?) -> Activity? {

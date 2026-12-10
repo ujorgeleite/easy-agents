@@ -33,6 +33,10 @@ final class QueueStore: ObservableObject {
     /// What you typed in a card and did not send yet, by session. Survives the card moving between groups.
     var drafts: [String: String] = [:]
 
+    /// The last thing sent from each card and how it went, by session. Kept here, not in the
+    /// card, because sending often moves the card to another group, which rebuilds its field.
+    @Published private(set) var sendResults: [String: SendResult] = [:]
+
     /// The queue panel is on screen: no pop-up on top of it.
     var panelIsOpen = false
     /// Called after "Open" so the queue panel can close itself.
@@ -169,13 +173,27 @@ final class QueueStore: ObservableObject {
 
     // MARK: - Talking to sessions
 
-    /// Sends text to the session off the main thread.
+    /// Sends text to the session off the main thread. The card clears its field as soon as you
+    /// send; if sending fails, the text goes back to the draft so the card can put it back.
     func send(_ text: String, to item: QueueItem) async -> MessageSender.Outcome {
+        drafts[item.id] = nil
+        sendResults[item.id] = SendResult(outcome: nil, message: text)
         let outcome = await Task.detached(priority: .userInitiated) {
             MessageSender.send(text, to: item)
         }.value
-        if case .failed = outcome {} else { drafts[item.id] = nil }
+        if case .failed = outcome, (drafts[item.id] ?? "").isEmpty {
+            drafts[item.id] = text
+        }
+        let result = SendResult(outcome: outcome, message: text)
+        sendResults[item.id] = result
         refresh(forceAgents: true)
+        if !result.failed {
+            // A success note stays a few seconds; an error stays until the next send.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if self?.sendResults[item.id] == result { self?.sendResults[item.id] = nil }
+            }
+        }
         return outcome
     }
 
@@ -236,4 +254,17 @@ struct UsageAlert: Equatable {
 
     /// Once per level and per window: a new window (new reset time) can alert again.
     var key: String { "\(kind.rawValue)|\(Int(level))|\(Int(window.resetsAt ?? 0))" }
+}
+
+/// What happened to the last message sent from a card. `outcome` is nil while it is on its way.
+struct SendResult: Equatable {
+    let id = UUID()
+    let outcome: MessageSender.Outcome?
+    let message: String
+
+    var sending: Bool { outcome == nil }
+    var failed: Bool {
+        if case .failed? = outcome { return true }
+        return false
+    }
 }
